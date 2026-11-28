@@ -93,6 +93,7 @@ def _reabrir(pasta: Path, codigo: str = "termometro", site: Path | None = None) 
         "n = con.execute('select count(*) from termometro_leitura').fetchone()[0] if 'termometro_leitura' in tabelas else None\n"
         "print(json.dumps({'estado': s[sys.argv[2]].estado if sys.argv[2] in s else None,\n"
         "  'versao': s[sys.argv[2]].versao if sys.argv[2] in s else None, 'leituras': n,\n"
+        "  'motivo': s[sys.argv[2]].motivo if sys.argv[2] in s else None,\n"
         "  'backups': [str(p) for p in servico.banco().backups]}))\n"
         "servico.encerrar()\n")
     env = dict(os.environ, HIDROLOG_DADOS_DIR=str(pasta), HIDROLOG_PROCESSOS="1")

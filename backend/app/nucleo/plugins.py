@@ -144,6 +144,19 @@ def remover(codigo: str) -> None:
     _caminhos_importacao.pop(codigo, None)
 
 
+def marcar_falha(codigo: str, motivo: str) -> None:
+    """Tira do registro um plugin que carregou mas falhou depois (migração do
+    banco, ficha): o app abre sem ele e o motivo aparece na tela Plugins. As
+    migrações dele continuam conhecidas pelo Alembic (as revisões já aplicadas
+    ficam no banco), como as de um plugin desativado."""
+    plugin = _registro.pop(codigo, None)
+    if plugin is not None and plugin.migracoes:
+        _migracoes_inativas[codigo] = Path(plugin.migracoes)
+    situacao = _situacoes.get(codigo)
+    if situacao is not None:
+        _situacoes[codigo] = replace(situacao, estado="com falha", motivo=motivo)
+
+
 _MANTER = object()
 
 

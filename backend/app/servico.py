@@ -96,6 +96,10 @@ def iniciar(url: Optional[str] = None, config: Optional[Configuracao] = None) ->
     migrar_atributos()
     reavaliar_equipamentos()
     with _banco.sessao() as sessao:
+        versoes = {s.codigo: s.versao for s in plugins.situacoes() if s.estado != "conflito"}
+        for codigo, erro in _banco.falhas.items():
+            gerenciador.auditar(sessao, None, "migrar", "erro", codigo, versoes.get(codigo),
+                                detalhes=f"migracao desfeita, plugin nao carregado: {type(erro).__name__}: {erro}"[:2000])
         for caminho in _banco.backups:
             gerenciador.auditar(sessao, None, "migrar", "ok",
                                 detalhes=f"migracoes de plugin {', '.join(_banco.migracoes_aplicadas)}; "

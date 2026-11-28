@@ -78,20 +78,25 @@ class Banco:
         self.backups: list[Path] = []
         self.migracoes_aplicadas: list[str] = []
         self.revisoes_ausentes: list[str] = []
+        self.falhas: dict[str, Exception] = {}     # codigo do plugin -> erro da migracao (desfeita)
         if migrar:
             self.migrar()
         self.sincronizar_tipos()
 
     def migrar(self) -> list[Path]:
-        """Sobe o nucleo e cada plugin carregado. Devolve os backups feitos
+        """Sobe o nucleo e cada plugin carregado, cada um na sua transacao.
+        Uma falha no nucleo derruba a abertura; a de um plugin desfaz so a
+        migracao dele e o tira do registro (plugins.marcar_falha), para o app
+        abrir e o master poder voltar a versao. Devolve os backups feitos
         (antes de migracoes de plugin num banco ja existente)."""
         cfg = config_alembic(self.url)
         script = ScriptDirectory.from_config(cfg)
         rotulos = {r for rev in script.walk_revisions() for r in (rev.branch_labels or ())}
         if "nucleo" not in rotulos:
             raise RuntimeError(f"migrações do núcleo não encontradas em {DIRETORIO_MIGRACOES / 'versions'}")
-        alvos = ["nucleo@head"] + [f"{p.codigo}@head" for p in plugins.todos() if p.codigo in rotulos]
+        codigos = [p.codigo for p in plugins.todos() if p.codigo in rotulos]
         self.backups: list[Path] = []
+        self.falhas = {}
         with self.engine.connect() as conexao:
             ja_existe = "alembic_version" in inspect(conexao).get_table_names()
             heads = MigrationContext.configure(conexao).get_current_heads()
@@ -102,24 +107,65 @@ class Banco:
         if ausentes:
             log.warning("revisoes de plugins ausentes no banco (dados preservados): %s", ausentes)
         aplicadas = _aplicadas(script, [h for h in heads if h in conhecidas])
-        pendentes = sorted({r for p in plugins.todos() if p.codigo in rotulos
-                            for r in _revisoes_do_ramo(script, p.codigo) if r not in aplicadas})
+        pendentes_por_plugin = {c: {r for r in _revisoes_do_ramo(script, c) if r not in aplicadas} for c in codigos}
+        pendentes = sorted(set().union(*pendentes_por_plugin.values()))
         if ja_existe and pendentes:
             destino = backup_banco(self.url, "antes-migrar-" + "-".join(pendentes))
             if destino is not None:
                 self.backups.append(destino)
                 log.info("backup do banco antes das migracoes de plugin %s: %s", pendentes, destino)
-        self.migracoes_aplicadas = pendentes
-        with self.engine.begin() as conexao:
+        self._subir(cfg, "nucleo@head", ausentes)          # falha no nucleo: o app nao abre
+        for codigo in codigos:
+            try:
+                self._subir(cfg, f"{codigo}@head", ausentes)
+            except Exception as erro:  # noqa: BLE001 - um plugin com migracao quebrada nao derruba o app
+                log.exception("migracao do plugin %s falhou e foi desfeita", codigo)
+                self.falhas[codigo] = erro
+                detalhe = f"{type(erro).__name__}: {erro}".splitlines()[0][:300]
+                plugins.marcar_falha(
+                    codigo, f"a migracao do banco falhou e foi desfeita; os dados estao como antes ({detalhe}). "
+                            "Use voltar versao para a versao anterior ou instale uma versao corrigida.")
+        falharam = set().union(*(pendentes_por_plugin[c] for c in self.falhas))
+        self.migracoes_aplicadas = [r for r in pendentes if r not in falharam]
+        self.revisoes_ausentes = ausentes
+        return self.backups
+
+    def _subir(self, cfg: Config, alvo: str, ausentes: list[str]) -> None:
+        """Um `alembic upgrade <alvo>` numa transacao so. As revisoes de plugins
+        ausentes saem de alembic_version durante o upgrade (o Alembic nao as
+        conhece) e voltam no fim."""
+        with self._transacao_migracao() as conexao:
             for rev in ausentes:
                 conexao.execute(text("DELETE FROM alembic_version WHERE version_num = :v"), {"v": rev})
             cfg.attributes["connection"] = conexao
-            for alvo in alvos:
-                command.upgrade(cfg, alvo)
+            command.upgrade(cfg, alvo)
             for rev in ausentes:
                 conexao.execute(text("INSERT INTO alembic_version (version_num) VALUES (:v)"), {"v": rev})
-        self.revisoes_ausentes = ausentes
-        return self.backups
+
+    @contextmanager
+    def _transacao_migracao(self) -> Iterator:
+        """Transacao que desfaz tambem o DDL. O driver sqlite3 do Python so abre
+        transacao antes de INSERT/UPDATE/DELETE: um CREATE TABLE de uma migracao
+        que falha depois ficaria no banco. No SQLite a transacao comeca com um
+        BEGIN explicito (o driver deixa de gerenciar enquanto isso)."""
+        if self.engine.dialect.name != "sqlite":
+            with self.engine.begin() as conexao:
+                yield conexao
+            return
+        with self.engine.connect() as conexao:
+            dbapi = conexao.connection.driver_connection
+            anterior = dbapi.isolation_level
+            dbapi.isolation_level = None
+            try:
+                conexao.exec_driver_sql("BEGIN")
+                try:
+                    yield conexao
+                except BaseException:
+                    conexao.rollback()
+                    raise
+                conexao.commit()
+            finally:
+                dbapi.isolation_level = anterior
 
     def sincronizar_tipos(self) -> None:
         """Um tipo_sensor por plugin carregado (os de plugins ausentes ficam:
