@@ -383,3 +383,23 @@ def test_pasta_solta_no_diretorio_atual_nao_conta(app_dados, tmp_path, monkeypat
     monkeypatch.syspath_prepend(str(solta))
     pacote = _com_biblioteca(_copia_termometro(tmp_path / "p"), "leitor_solto")
     servico.cancelar_plugin(master, servico.preparar_plugin(master, "pasta", pacote).token)
+
+
+# ------------------------------------------------------------------ tarefa 8
+
+def test_recarga_no_mesmo_processo_usa_a_pasta_nova(app_dados, tmp_path):
+    """Com a 0.1.0 carregada neste processo, instalar a 0.2.0 e recarregar
+    importa o código da pasta da 0.2.0, não o que já estava no sys.modules."""
+    import sys
+
+    pasta, master = app_dados
+    _instalar(master, TERMOMETRO)
+    plugins.carregar(forcar=True)
+    v1 = pasta / "plugins" / "termometro" / "0.1.0"
+    assert Path(sys.modules["hidrolog_termometro"].__file__).is_relative_to(v1)
+    _instalar(master, _copia_termometro(tmp_path / "v2", versao="0.2.0"))
+    plugins.carregar(forcar=True)
+    v2 = pasta / "plugins" / "termometro" / "0.2.0"
+    assert Path(sys.modules["hidrolog_termometro"].__file__).is_relative_to(v2)
+    assert plugins.obter("termometro").manifesto.versao == "0.2.0"
+    assert str(v1) not in sys.path and str(v2) in sys.path

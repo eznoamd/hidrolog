@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import sys
+import warnings
 from dataclasses import dataclass, replace
 from importlib import metadata
 from pathlib import Path
@@ -270,10 +271,17 @@ def _carregar_pasta(estado: dict) -> None:
             _conflitos.append(replace(situacao, estado="conflito",
                                       motivo="o mesmo codigo veio de um entry point (desenvolvimento), que vale"))
             continue
+        topo = manifesto.modulo.split(".")[0]
+        anterior = getattr(sys.modules.get(topo), "__file__", None)
+        if anterior and not Path(anterior).resolve().is_relative_to(pasta.resolve()):
+            _descarregar(codigo, topo)          # outra versao ja carregada neste processo (recarga)
         try:
             if str(pasta) not in sys.path:
                 sys.path.append(str(pasta))     # no fim: o ambiente do app tem prioridade
-            plugin = importlib.import_module(manifesto.modulo).PLUGIN
+            with warnings.catch_warnings():
+                # numa recarga, as classes do plugin substituem as da versao anterior na Base (e o que se quer)
+                warnings.filterwarnings("ignore", message=".*same class name and module name.*")
+                plugin = importlib.import_module(manifesto.modulo).PLUGIN
         except Exception as erro:  # noqa: BLE001
             log.exception("plugin %s (pasta) nao carregou", codigo)
             _situacoes[codigo] = replace(situacao, estado="com falha", motivo=f"{type(erro).__name__}: {erro}")
@@ -303,25 +311,37 @@ def _pasta_migracoes(pasta: Path, modulo: str) -> Path:
     return pacote / "migracoes"
 
 
-def redefinir() -> None:
-    """Esquece a pasta de plugins e descarrega o que veio dela (testes): tira
-    os modulos do sys.modules, as tabelas da Base e a pasta do sys.path."""
-    global _carregado, _diretorio
+def _descarregar(codigo: str, topo: Optional[str] = None) -> None:
+    """Esquece o codigo Python de um plugin da pasta: tira o pacote do
+    sys.modules, as tabelas dele da Base e a pasta dele do sys.path. Sem isso,
+    recarregar depois de trocar a versao devolveria o modulo antigo, que ja
+    esta no sys.modules (e a pasta antiga continuaria no caminho)."""
     from .modelos import Base
 
-    for codigo, pasta in list(_caminhos_importacao.items()):
-        plugin = _registro.pop(codigo, None)
+    pasta = _caminhos_importacao.pop(codigo, None)
+    plugin = _registro.get(codigo) or getattr(sys.modules.get(topo or ""), "PLUGIN", None)
+    if isinstance(plugin, Plugin):
+        topo = topo or plugin.manifesto.modulo.split(".")[0]
+        for modelo in plugin.modelos:
+            tabela = getattr(modelo, "__table__", None)
+            if tabela is not None and tabela.name in Base.metadata.tables:
+                Base.metadata.remove(tabela)
+    if topo:
+        for nome in [m for m in sys.modules if m == topo or m.startswith(topo + ".")]:
+            del sys.modules[nome]
+    if pasta in sys.path:
+        sys.path.remove(pasta)
+    importlib.invalidate_caches()
+
+
+def redefinir() -> None:
+    """Esquece a pasta de plugins e descarrega o que veio dela (testes)."""
+    global _carregado, _diretorio
+
+    for codigo in list(_caminhos_importacao):
+        _descarregar(codigo)
+        _registro.pop(codigo, None)
         _situacoes.pop(codigo, None)
-        if plugin is not None:
-            for modelo in plugin.modelos:
-                tabela = getattr(modelo, "__table__", None)
-                if tabela is not None and tabela.name in Base.metadata.tables:
-                    Base.metadata.remove(tabela)
-            topo = plugin.manifesto.modulo.split(".")[0]
-            for nome in [m for m in sys.modules if m == topo or m.startswith(topo + ".")]:
-                del sys.modules[nome]
-        if pasta in sys.path:
-            sys.path.remove(pasta)
     _caminhos_importacao.clear()
     _diretorio = None
     _carregado = False
