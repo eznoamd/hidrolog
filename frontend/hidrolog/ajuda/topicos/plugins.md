@@ -22,18 +22,22 @@ o motivo), em conflito, ou instalado aguardando reinício.
 
 1. Clique em **Importar plugin** e escolha a origem:
    - **Do computador (pasta ou .zip):** a pasta do plugin ou o pacote `.zip`;
-   - **Repositório do GitHub:** endereço e versão (tag). Se a release dessa versão tiver um `.zip`
-     anexado, é ele que é instalado; senão, o código-fonte da versão.
+   - **Repositório do GitHub:** endereço e versão (tag). Se a release dessa versão tiver o `.zip`
+     do plugin anexado, é ele que é instalado (é esse pacote que traz as bibliotecas que o plugin
+     embute). Senão, o app usa o código-fonte da versão e **avisa** na confirmação: se o autor
+     publica um `.zip` na release, confira a versão informada.
 2. O app **prepara** o plugin (copia e confere, **sem executar nada dele**). Um indicador aparece
    sobre a lista enquanto isso.
-3. Confira a **confirmação**: nome, versão, origem, autor, contrato, a impressão digital
-   (SHA-256), as tabelas que serão criadas e os campos que entram no cadastro.
+3. Confira a **confirmação**: nome, versão, origem (e, do GitHub, o pacote baixado), autor,
+   contrato, a impressão digital (SHA-256), as tabelas que serão criadas, os campos que entram no
+   cadastro e as bibliotecas que vêm embutidas.
 4. Digite a **senha do master** para confirmar. Três senhas erradas cancelam.
 5. **Reinicie o Hidrolog.** Toda mudança de plugin vale só na próxima abertura. Ao abrir, o app
    cria as tabelas do plugin e faz **uma cópia de segurança do banco antes**.
 
 Um plugin é recusado se o contrato não for compatível com esta versão do Hidrolog, se o código
-dele já pertencer a outro plugin ou se faltar alguma dependência.
+dele já pertencer a outro plugin, se faltar alguma dependência ou se o pacote não trouxer uma
+biblioteca que o plugin declara como embutida (use o `.zip` da release, não o "Source code").
 
 ## Desativar, reativar e voltar versão
 

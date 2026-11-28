@@ -260,6 +260,10 @@ class AbaPlugins(QWidget):
         ]
         if pacote.requer:
             detalhes.append(("Usa do app", ", ".join(pacote.requer)))
+        if pacote.embutidos:
+            detalhes.append(("Traz embutidas", ", ".join(pacote.embutidos)))
+        if pacote.url_pacote:
+            detalhes.insert(1, ("Pacote baixado", pacote.url_pacote))
         aviso = " ".join([AVISO_PROGRAMA] + [erros.acentuar(a) for a in pacote.avisos])
         u = self.ctx.usuario
         d = DialogoSenha(titulo, detalhes, pacote.descricao, aviso, verbo,

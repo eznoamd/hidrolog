@@ -49,6 +49,7 @@ descricao = "Pluviômetro com datalogger: um CSV com a coluna pulsos."
 icone = "cloud-rain"                   # um ícone Lucide de design/assets/icones
 modulo = "hidrolog_pluviometro"        # pacote Python com o objeto PLUGIN
 requer = []                            # dependências compiladas que o app precisa ter (numpy, netCDF4...)
+embutidos = []                         # bibliotecas que vêm dentro do pacote (opcional; ver a seção 11)
 tabelas = ["pluviometro_leitura"]      # só para mostrar na confirmação da instalação
 cadastro = ["Resolução da báscula", "Área de captação"]   # idem
 ```
@@ -350,11 +351,18 @@ hidrolog-plugin-pluviometro-1.0.0.zip
     └── leitor_pluviometro/         a biblioteca de que ele depende (cópia do pacote)
 ```
 
-Não liste essa biblioteca em `requer` (lá vai só o que o app precisa ter, como `numpy`) e
-mantenha o repositório do plugin sem a cópia: monte o `.zip` com um script no momento da
+Não liste essa biblioteca em `requer` (lá vai só o que o app precisa ter, como `numpy`):
+declare-a em **`embutidos`** no manifesto (`embutidos = ["leitor_pluviometro"]`). O gerenciador
+recusa um pacote que não traga cada nome dessa lista na raiz (uma pasta com `__init__.py` ou um
+arquivo `.py`), com a mensagem de usar o `.zip` da release. Sem isso, um pacote sem a biblioteca
+seria aceito e o plugin só falharia depois de reiniciar (`ModuleNotFoundError`).
+
+Mantenha o repositório do plugin sem a cópia: monte o `.zip` com um script no momento da
 versão e **anexe-o à release** da tag. Assim os dois caminhos de instalação trazem a
-dependência: o `.zip` baixado da release e a importação pelo GitHub, que prefere o anexo ao
-código-fonte. O autoteste do executável (`Hidrolog.exe --autoteste --plugin PASTA|.zip`) confere
+dependência: o `.zip` baixado da release e a importação pelo GitHub. Pelo GitHub, o app consulta
+a release da tag e instala o anexo `.zip` que tenha o manifesto na raiz (ou numa única pasta de
+topo), preferindo o que tem o nome do repositório no nome. Sem release, sem anexo assim ou com a
+API do GitHub fora do ar, ele usa o "Source code" (código-fonte) da tag e avisa na confirmação. O autoteste do executável (`Hidrolog.exe --autoteste --plugin PASTA|.zip`) confere
 o pacote como o app instalado o vê: instala o plugin, importa e exporta a amostra e monta as abas.
 
 ## 12. Uso

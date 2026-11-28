@@ -47,3 +47,11 @@ com ele. De dentro do repositório do plugin:
 
 Quando o kit passa, empacote a pasta em `.zip` (ou publique uma tag no GitHub) e instale pelo
 gerenciador (veja [Plugins de sensor](ajuda:plugins)).
+
+## Bibliotecas embutidas e o `.zip` da release
+
+Uma dependência em Python puro que o app não traz vai **dentro do pacote**, na raiz, ao lado do
+módulo do plugin, e é declarada no manifesto em `embutidos` (ex.: `embutidos = ["leitor_x"]`).
+Monte o `.zip` com essa cópia no momento da versão e **anexe-o à release** da tag no GitHub:
+importando pelo GitHub, o app instala esse anexo, e não o "Source code", que não traz a
+biblioteca. Um pacote sem uma biblioteca declarada em `embutidos` é recusado antes de instalar.

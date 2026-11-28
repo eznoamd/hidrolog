@@ -2,16 +2,19 @@
 problema (migração que falha, revisão renomeada ou editada, pacote errado do
 GitHub, ordem de versões, ficha, módulos que colidem, recarga no mesmo processo)."""
 
+import json
 import sqlite3
 from pathlib import Path
 
 import pytest
 
 from app import servico
+from app.nucleo import plugins
 from app.nucleo.erros import ErroServico
 
 from .conftest import SENHA
-from .test_gerenciador import TERMOMETRO, _auditoria, _copia_termometro, _instalar, _reabrir, app_dados  # noqa: F401
+from .test_gerenciador import (  # noqa: F401
+    TERMOMETRO, _auditoria, _copia_termometro, _instalar, _reabrir, _zip_de, app_dados)
 
 
 def _migracao(pasta: Path, nome: str, revisao: str, anterior: str, corpo: str) -> Path:
@@ -112,3 +115,99 @@ def test_migracao_publicada_editada_e_recusada(app_dados, tmp_path):
     pacote = servico.preparar_plugin(master, "pasta", windows)
     assert pacote.atualizacao and pacote.versao_atual == "0.1.0"
     servico.cancelar_plugin(master, pacote.token)
+
+
+# ------------------------------------------------------------------ tarefa 4
+
+REPO = "https://github.com/laboratorio/plugin-termometro"
+API = "https://api.github.com/repos/laboratorio/plugin-termometro/releases/tags/v0.1.0"
+DOWNLOAD = f"{REPO}/releases/download/v0.1.0/"
+CODIGO_FONTE = f"{REPO}/archive/refs/tags/v0.1.0.zip"
+
+
+def _github_falso(release, arquivos: dict):
+    """Um downloader no lugar da rede: a API devolve `release` (None = 404) e
+    cada URL de `arquivos` devolve os bytes dela."""
+    pedidos = []
+
+    def baixar(url):
+        pedidos.append(url)
+        if url == API:
+            if release is None:
+                raise ErroServico(f"nao foi possivel baixar {url} (HTTP Error 404: Not Found)")
+            return json.dumps(release).encode()
+        return arquivos[url]
+
+    return baixar, pedidos
+
+
+def test_github_instala_o_zip_da_release(app_dados, tmp_path):
+    """Com o pacote anexado à release, é ele que entra (com a biblioteca
+    embutida), não um .zip qualquer da release nem o código-fonte; a URL
+    baixada fica no pacote, no plugins.json, no plugin_instalado e na auditoria."""
+    pasta, master = app_dados
+    com_lib = _copia_termometro(tmp_path / "pacote", embutidos=["leitor_termometro"])
+    (com_lib / "leitor_termometro").mkdir()
+    (com_lib / "leitor_termometro" / "__init__.py").write_text("")
+    fonte = _copia_termometro(tmp_path / "fonte", embutidos=["leitor_termometro"])   # sem a biblioteca
+    documentacao = tmp_path / "doc"
+    documentacao.mkdir()
+    (documentacao / "LEIA-ME.txt").write_text("manual")
+    release = {"assets": [
+        {"name": "manual.zip", "browser_download_url": DOWNLOAD + "manual.zip"},
+        {"name": "outro.zip", "browser_download_url": "https://exemplo.com/outro.zip"},
+        {"name": "plugin-termometro-0.1.0.zip", "browser_download_url": DOWNLOAD + "plugin-termometro-0.1.0.zip"},
+    ]}
+    baixar, pedidos = _github_falso(release, {
+        DOWNLOAD + "manual.zip": _zip_de(documentacao),
+        DOWNLOAD + "plugin-termometro-0.1.0.zip": _zip_de(com_lib, "plugin-termometro-0.1.0/"),
+        CODIGO_FONTE: _zip_de(fonte, "plugin-termometro-0.1.0/")})
+
+    pacote = servico.preparar_plugin(master, "github", url=REPO, tag="v0.1.0", baixar=baixar)
+    assert pacote.url_pacote == DOWNLOAD + "plugin-termometro-0.1.0.zip"
+    assert pacote.avisos == [] and pacote.embutidos == ["leitor_termometro"]
+    assert "https://exemplo.com/outro.zip" not in pedidos and CODIGO_FONTE not in pedidos
+    servico.instalar_plugin(master, pacote.token, SENHA)
+    instalada = pasta / "plugins" / "termometro" / "0.1.0"
+    assert (instalada / "leitor_termometro" / "__init__.py").is_file()
+    assert json.loads((pasta / "plugins" / "plugins.json").read_text())["plugins"]["termometro"]["url_pacote"] \
+        == pacote.url_pacote
+    with sqlite3.connect(pasta / "hidrolog.db") as con:
+        assert con.execute("select url_pacote from plugin_instalado where codigo='termometro'").fetchone()[0] \
+            == pacote.url_pacote
+    assert any(pacote.url_pacote in (a.detalhes or "") for a in servico.listar_auditoria_plugins(master))
+
+
+@pytest.mark.parametrize("release", [None, {"assets": []},
+                                     {"assets": [{"name": "notas.zip", "browser_download_url": DOWNLOAD + "notas.zip"}]}])
+def test_github_sem_o_zip_usa_o_codigo_fonte_com_aviso(app_dados, tmp_path, release):
+    """Sem release, sem anexo ou com um anexo que não é o pacote: o código-fonte
+    da tag, com o aviso na confirmação."""
+    _pasta, master = app_dados
+    notas = tmp_path / "notas"
+    notas.mkdir()
+    (notas / "notas.txt").write_text("")
+    baixar, _pedidos = _github_falso(release, {DOWNLOAD + "notas.zip": _zip_de(notas),
+                                               CODIGO_FONTE: _zip_de(TERMOMETRO, "plugin-termometro-0.1.0/")})
+    pacote = servico.preparar_plugin(master, "github", url=REPO, tag="v0.1.0", baixar=baixar)
+    assert pacote.url_pacote == CODIGO_FONTE
+    assert len(pacote.avisos) == 1 and "codigo-fonte da tag" in pacote.avisos[0]
+    servico.cancelar_plugin(master, pacote.token)
+
+
+def test_embutida_ausente_e_recusada(app_dados, tmp_path):
+    """O manifesto declara uma biblioteca embutida que o pacote não traz (o
+    código-fonte da tag no lugar do .zip da release): recusado no preparar."""
+    _pasta, master = app_dados
+    sem = _copia_termometro(tmp_path / "sem", embutidos=["parsivelreader"])
+    with pytest.raises(ErroServico, match="parsivelreader") as erro:
+        servico.preparar_plugin(master, "pasta", sem)
+    assert ".zip" in str(erro.value)
+    com = _copia_termometro(tmp_path / "com", embutidos=["parsivelreader"])
+    (com / "parsivelreader.py").write_text("")          # um módulo de arquivo único também vale
+    servico.cancelar_plugin(master, servico.preparar_plugin(master, "pasta", com).token)
+
+
+def test_manifesto_sem_embutidos_continua_valido():
+    """O campo é opcional: um manifesto sem ele lê como tupla vazia."""
+    assert plugins.ler_manifesto(TERMOMETRO).embutidos == ()

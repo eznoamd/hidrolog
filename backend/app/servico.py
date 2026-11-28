@@ -381,7 +381,9 @@ def instalar_plugin(usuario: Usuario, token: str, senha: str) -> str:
         with sessao_autorizada(usuario, "master") as (sessao, _):
             destino = gerenciador.instalar(sessao, usuario, pacote, raiz)
             gerenciador.auditar(sessao, usuario, acao, "ok", pacote.codigo, pacote.versao, pacote.origem,
-                                f"{pacote.origem_legivel} · sha256 {pacote.sha256} · {destino}")
+                                f"{pacote.origem_legivel} · "
+                                + (f"pacote {pacote.url_pacote} · " if pacote.url_pacote else "")
+                                + f"sha256 {pacote.sha256} · {destino}")
     except ErroServico as erro:
         _auditar(usuario, acao, "erro", codigo=pacote.codigo, versao=pacote.versao, origem=pacote.origem,
                  detalhes=str(erro))

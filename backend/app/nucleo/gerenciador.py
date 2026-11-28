@@ -92,10 +92,12 @@ class PacotePreparado:
     tabelas: list[str] = field(default_factory=list)
     cadastro: list[str] = field(default_factory=list)
     requer: list[str] = field(default_factory=list)
+    embutidos: list[str] = field(default_factory=list)
     atualizacao: bool = False
     versao_atual: str = ""
     avisos: list[str] = field(default_factory=list)
     caminho_origem: str = ""
+    url_pacote: str = ""        # github: o que foi baixado (anexo da release ou codigo-fonte da tag)
 
     @property
     def origem_legivel(self) -> str:
@@ -290,8 +292,12 @@ def _tabelas(pasta: Path) -> list[str]:
 
 
 def baixar_padrao(url: str) -> bytes:
-    """Baixa o zip de uma tag do GitHub (com limite de tamanho)."""
-    requisicao = urllib.request.Request(url, headers={"User-Agent": "Hidrolog"})
+    """Baixa do GitHub o zip de uma tag ou de um anexo, ou os dados da release
+    pela API (com limite de tamanho)."""
+    cabecalhos = {"User-Agent": "Hidrolog"}
+    if "api.github.com/" in url:
+        cabecalhos["Accept"] = "application/vnd.github+json"
+    requisicao = urllib.request.Request(url, headers=cabecalhos)
     try:
         with urllib.request.urlopen(requisicao, timeout=60) as resposta:   # noqa: S310 - https do GitHub
             dados = resposta.read(MAX_BYTES_DOWNLOAD + 1)
@@ -322,23 +328,50 @@ def url_api_da_release(url_repositorio: str, tag: str, base: str = "https://gith
     return f"{api}/repos/{dono}/{repo}/releases/tags/{urllib.parse.quote(tag.strip(), safe='')}"
 
 
-def _baixar_da_tag(url_repo: str, tag: str, base: str, baixar: Baixar) -> bytes:
-    """O pacote da tag: o .zip anexado à release, se houver (é ele que traz as
-    dependências embutidas do plugin); senão, o código-fonte da tag. O anexo só
-    vale se vier do próprio repositório (github.com/<dono>/<repo>/releases/download/)."""
+def _anexo_e_pacote(dados: bytes) -> bool:
+    """O zip tem o manifesto na raiz ou numa unica pasta de topo (a mesma regra
+    de _raiz_do_pacote): um anexo que nao seja o pacote do plugin (um .zip de
+    documentacao, de exemplos) fica de fora."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(dados)) as arquivo:
+            nomes = [normalizar_caminho(n) for n in arquivo.namelist()]
+    except Exception:  # noqa: BLE001 - zip invalido ou caminho perigoso: nao e o pacote
+        return False
+    if NOME_MANIFESTO in nomes:
+        return True
+    topos = {n.split("/")[0] for n in nomes if n}
+    return len(topos) == 1 and f"{next(iter(topos))}/{NOME_MANIFESTO}" in nomes
+
+
+def _baixar_da_tag(url_repo: str, tag: str, base: str, baixar: Baixar) -> tuple[bytes, str, list[str]]:
+    """O pacote da tag: (dados, URL baixada, avisos). Prefere o .zip anexado a
+    release (e ele que traz as dependencias embutidas do plugin) que seja o
+    pacote do plugin, primeiro os que tem o nome do repositorio no nome. O
+    anexo so vale se vier do proprio repositorio
+    (github.com/<dono>/<repo>/releases/download/). Sem release, sem anexo ou
+    com a API fora do ar: o codigo-fonte da tag, com aviso."""
     url_zip = url_da_tag(url_repo, tag, base)[1]
     try:
         release = json.loads(baixar(url_api_da_release(url_repo, tag, base)).decode("utf-8"))
         anexos = [a for a in release.get("assets", []) if str(a.get("name", "")).lower().endswith(".zip")]
     except (ErroServico, ValueError, AttributeError, UnicodeDecodeError):
-        anexos = []          # sem release, sem anexo ou API fora do ar: código-fonte da tag
+        anexos = []          # sem release, sem anexo ou API fora do ar: codigo-fonte da tag
     dono, repo = url_repo.rstrip("/").rsplit("/", 2)[-2:]
     permitido = f"{base.rstrip('/')}/{dono}/{repo}/releases/download/"
-    for anexo in anexos:
-        url = str(anexo.get("browser_download_url", ""))
-        if url.startswith(permitido):
-            return baixar(url)
-    return baixar(url_zip)
+    anexos = sorted((a for a in anexos if str(a.get("browser_download_url", "")).startswith(permitido)),
+                    key=lambda a: repo.lower() not in str(a.get("name", "")).lower())
+    for anexo in anexos[:5]:
+        url = str(anexo["browser_download_url"])
+        try:
+            dados = baixar(url)
+        except ErroServico:
+            continue
+        if len(dados) <= MAX_BYTES_DOWNLOAD and _anexo_e_pacote(dados):
+            return dados, url, []
+    aviso = (f"a release {tag} nao tem um .zip do plugin anexado: foi usado o codigo-fonte da tag, que pode "
+             "nao trazer as dependencias embutidas do plugin. Se o autor publica um .zip na release, confira "
+             "a versao (tag) informada.")
+    return baixar(url_zip), url_zip, [aviso]
 
 
 def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = None, tag: Optional[str] = None,
@@ -350,7 +383,7 @@ def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = No
     pasta = Path(temp.name) / "pacote"
     pasta.mkdir()
     try:
-        url_repo = ""
+        url_repo, url_pacote, avisos = "", "", []
         if origem == "pasta":
             local = Path(caminho or "").expanduser()
             if not local.is_dir():
@@ -373,7 +406,7 @@ def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = No
                 if confiaveis and not any(url_repo.lower() == c or url_repo.lower().startswith(c + "/")
                                           for c in confiaveis):
                     raise ErroServico(f"{url_repo} nao esta na lista de repositorios confiaveis do app")
-                dados = _baixar_da_tag(url_repo, tag, base_github, baixar or baixar_padrao)
+                dados, url_pacote, avisos = _baixar_da_tag(url_repo, tag, base_github, baixar or baixar_padrao)
             sha = hashlib.sha256(dados).hexdigest()
             tamanho = _extrair_zip(dados, pasta)
             raiz = _raiz_do_pacote(pasta)
@@ -389,7 +422,8 @@ def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = No
             modulo=manifesto.modulo, origem=origem, url=url_repo, tag=(tag or "").strip() if url_repo else "",
             sha256=sha, arquivos=sum(1 for p in raiz.rglob("*") if p.is_file()), tamanho_bytes=tamanho,
             tabelas=list(manifesto.tabelas) or _tabelas(raiz), cadastro=list(manifesto.cadastro),
-            requer=list(manifesto.requer), caminho_origem=str(caminho or ""))
+            requer=list(manifesto.requer), embutidos=list(manifesto.embutidos), caminho_origem=str(caminho or ""),
+            url_pacote=url_pacote, avisos=list(avisos))
         _validar(pacote, raiz)
     except BaseException:
         temp.cleanup()
@@ -405,6 +439,10 @@ def _validar(pacote: PacotePreparado, raiz: Path) -> None:
     topo = pacote.modulo.split(".")[0]
     if not (raiz / topo / "__init__.py").is_file():
         raise ErroServico(f"o pacote nao tem o modulo {topo}/ (declarado em 'modulo' no manifesto)")
+    for nome in pacote.embutidos:
+        if not ((raiz / nome / "__init__.py").is_file() or (raiz / f"{nome}.py").is_file()):
+            raise ErroServico(f"o pacote nao traz {nome}, que o plugin declara como embutida. Use o .zip "
+                              "anexado a release do plugin, nao o Source code (codigo-fonte) da tag.")
     faltando = [r for r in pacote.requer if importlib.util.find_spec(r.split("[")[0].strip()) is None]
     if faltando:
         raise ErroServico("o app nao tem as dependencias que o plugin exige: " + ", ".join(faltando)
@@ -482,13 +520,16 @@ def instalar(sessao: Session, usuario, pacote: PacotePreparado, raiz: Path) -> P
     estado = plugins.ler_estado(base)
     estado["plugins"][pacote.codigo] = {"versao": pacote.versao, "ativo": True, "origem": pacote.origem,
                                         "url": pacote.url, "tag": pacote.tag, "sha256": pacote.sha256}
+    if pacote.url_pacote:
+        estado["plugins"][pacote.codigo]["url_pacote"] = pacote.url_pacote
     plugins.gravar_estado(base, estado)
     for anterior in sessao.scalars(select(PluginInstalado).where(PluginInstalado.codigo == pacote.codigo)):
         if anterior.situacao == "ativo":
             anterior.situacao = "guardada"
     sessao.add(PluginInstalado(codigo=pacote.codigo, nome=pacote.nome, versao=pacote.versao,
                                contrato=pacote.contrato, origem=pacote.origem, url=pacote.url or None,
-                               tag=pacote.tag or None, sha256=pacote.sha256, caminho=str(destino),
+                               tag=pacote.tag or None, url_pacote=pacote.url_pacote or None,
+                               sha256=pacote.sha256, caminho=str(destino),
                                instalado_por=usuario.id, instalado_em=datetime.now(), situacao="ativo"))
     return destino
 
@@ -534,6 +575,9 @@ def trocar_versao(sessao: Session, codigo: str, versao: str, revisoes_aplicadas:
                                                         PluginInstalado.versao == versao))
     if linha is not None:
         registro.update(origem=linha.origem, url=linha.url or "", tag=linha.tag or "", sha256=linha.sha256 or "")
+        registro.pop("url_pacote", None)
+        if linha.url_pacote:
+            registro["url_pacote"] = linha.url_pacote
     estado["plugins"][codigo] = registro
     plugins.gravar_estado(base, estado)
     for l in sessao.scalars(select(PluginInstalado).where(PluginInstalado.codigo == codigo)):

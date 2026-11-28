@@ -82,7 +82,11 @@ class Manifesto:
     contrato: versao do contrato do nucleo que o plugin usa, ex. "1.x";
     modulo:   pacote Python que tem o objeto PLUGIN;
     requer:   dependencias compiladas (ou grandes) que o app precisa ter
-              (numpy, netCDF4...); o instalador recusa o plugin se faltar uma."""
+              (numpy, netCDF4...); o instalador recusa o plugin se faltar uma;
+    embutidos: bibliotecas que vem dentro do pacote do plugin (na raiz, ao
+              lado do modulo); o instalador recusa um pacote que nao as traga
+              (ex.: o codigo-fonte da tag no lugar do .zip da release).
+              Opcional: um app antigo ignora a chave."""
 
     codigo: str
     nome: str
@@ -95,6 +99,7 @@ class Manifesto:
     requer: tuple[str, ...] = ()
     tabelas: tuple[str, ...] = ()       # so para mostrar na confirmacao da instalacao
     cadastro: tuple[str, ...] = ()      # idem: campos que o plugin acrescenta a ficha
+    embutidos: tuple[str, ...] = ()
 
     @classmethod
     def de_dict(cls, dados: dict) -> "Manifesto":
@@ -123,7 +128,7 @@ class Manifesto:
         return cls(codigo=codigo, nome=str(dados["nome"]), versao=versao, contrato=contrato, modulo=modulo,
                    descricao=str(dados.get("descricao", "")), icone=str(dados.get("icone", "cpu")),
                    autor=str(dados.get("autor", "")), requer=_tupla("requer"), tabelas=_tupla("tabelas"),
-                   cadastro=_tupla("cadastro"))
+                   cadastro=_tupla("cadastro"), embutidos=_tupla("embutidos"))
 
 
 def ler_manifesto(caminho: Union[str, Path]) -> Manifesto:

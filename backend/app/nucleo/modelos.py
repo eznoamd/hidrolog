@@ -119,6 +119,8 @@ class PluginInstalado(Base):
     origem: Mapped[str] = mapped_column(Text, comment="interno, pasta, zip ou github")
     url: Mapped[Optional[str]] = mapped_column(Text, comment="github: URL do repositorio")
     tag: Mapped[Optional[str]] = mapped_column(Text, comment="github: tag ou release")
+    url_pacote: Mapped[Optional[str]] = mapped_column(
+        Text, comment="github: o que foi baixado (anexo .zip da release ou codigo-fonte da tag)")
     sha256: Mapped[Optional[str]] = mapped_column(Text, comment="hash do pacote importado")
     caminho: Mapped[Optional[str]] = mapped_column(Text)
     instalado_por: Mapped[Optional[int]] = mapped_column(ForeignKey("usuario.id"))
