@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from app import servico
-from app.nucleo import plugins
+from app.nucleo import gerenciador, plugins
 from app.nucleo.erros import ErroServico
 
 from .conftest import SENHA, config_teste
@@ -230,3 +230,28 @@ def test_versao_nova_do_app_faz_backup_antes_de_migrar_o_nucleo(app_dados):
     assert "url_pacote" not in colunas                            # a cópia é de antes da migração
     assert "nucleo_0005" in _revisoes_no_banco(pasta)
     assert ("migrar", "ok") in _auditoria(master)
+
+
+# ------------------------------------------------------------------ tarefa 5
+
+def test_ordem_das_versoes_guardadas(app_dados):
+    """Pré-lançamento antes da final, .N extra depois, sem TypeError ao misturar
+    os formatos; um nome fora do padrão vai para o fim."""
+    pasta, _master = app_dados
+    for versao in ("1.0.0", "1.0.0-rc1", "1.0.0.1", "0.9.0", "1.0.0-rc.2", "1.0.0+build5", "10.0.0", "velha"):
+        (pasta / "plugins" / "termometro" / versao).mkdir(parents=True)
+    assert gerenciador.versoes_guardadas("termometro") == [
+        "0.9.0", "1.0.0-rc.2", "1.0.0-rc1", "1.0.0", "1.0.0+build5", "1.0.0.1", "10.0.0", "velha"]
+
+
+def test_downgrade_gera_aviso(app_dados, tmp_path):
+    """Importar uma versão mais antiga que a ativa (sem migração nova no meio)
+    passa, mas com o aviso de preferir voltar versão."""
+    _pasta, master = app_dados
+    _instalar(master, _copia_termometro(tmp_path / "v5", versao="0.5.0"))
+    pacote = servico.preparar_plugin(master, "pasta", _copia_termometro(tmp_path / "v4", versao="0.4.0"))
+    assert any("mais antiga" in a and "voltar versao" in a for a in pacote.avisos)
+    servico.cancelar_plugin(master, pacote.token)
+    pacote = servico.preparar_plugin(master, "pasta", _copia_termometro(tmp_path / "v6", versao="0.6.0"))
+    assert pacote.avisos == []
+    servico.cancelar_plugin(master, pacote.token)

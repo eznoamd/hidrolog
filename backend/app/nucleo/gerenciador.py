@@ -472,6 +472,10 @@ def _validar(pacote: PacotePreparado, raiz: Path) -> None:
                                  "enquanto estiver la, a versao de desenvolvimento e a que vale")
     if pacote.atualizacao and pacote.versao_atual == pacote.versao:
         raise ErroServico(f"a versao {pacote.versao} de {pacote.nome} ja esta instalada")
+    if pacote.atualizacao and pacote.versao_atual and \
+            _chave_versao(pacote.versao) < _chave_versao(pacote.versao_atual):
+        pacote.avisos.append(f"a versao {pacote.versao} e mais antiga que a ativa ({pacote.versao_atual}); "
+                             "se ela ja estiver guardada, prefira voltar versao")
 
 
 def obter_preparado(token: str, usuario_id: int) -> tuple[PacotePreparado, Path]:
@@ -497,8 +501,21 @@ def versoes_guardadas(codigo: str) -> list[str]:
                   key=_chave_versao)
 
 
+_VERSAO_PARTES = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:([-+.])(.+))?$")
+_PESO_SUFIXO = {"-": 0, None: 1, "+": 1, ".": 2}     # 1.0.0-rc1 < 1.0.0 <= 1.0.0+build < 1.0.0.1
+
+
 def _chave_versao(v: str):
-    return tuple(int(x) if x.isdigit() else x for x in re.split(r"[.\-+]", v))
+    """Chave para ordenar versoes (os nomes das pastas de versao). Todas as
+    chaves tem a mesma forma, para o sorted nunca comparar numero com texto;
+    um nome fora do padrao vai para o fim."""
+    m = _VERSAO_PARTES.match(v)
+    if not m:
+        return (1, (), 0, (), v)
+    base = tuple(int(x) for x in m.group(1, 2, 3))
+    partes = tuple((0, int(p), "") if p.isdigit() else (1, 0, p)
+                   for p in re.split(r"[.\-+]", m.group(5) or "") if p)
+    return (0, base, _PESO_SUFIXO[m.group(4)], partes, "")
 
 
 def instalar(sessao: Session, usuario, pacote: PacotePreparado, raiz: Path) -> Path:
