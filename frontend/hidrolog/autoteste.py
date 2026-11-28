@@ -1,13 +1,13 @@
 """Autoteste do app instalado: confere, sem abrir janela na tela, que o pacote
 tem tudo de que precisa para funcionar.
 
-    Hidrolog.exe --autoteste [relatorio.txt] [--plugin PASTA]       (no app empacotado)
-    python -m hidrolog.autoteste [relatorio.txt] [--plugin PASTA]   (em desenvolvimento)
+    Hidrolog.exe --autoteste [relatorio.txt] [--plugin PASTA|.zip]  (no app empacotado)
+    python -m hidrolog.autoteste [relatorio.txt] [--plugin PASTA|.zip]   (em desenvolvimento)
 
 Abre um banco novo numa pasta temporária (com todas as migrações), cria um
 master, aplica o tema (fontes, ícones, folha de estilo), carrega os tópicos da
-ajuda e monta a janela principal. Com --plugin, também instala o plugin da
-pasta pelo gerenciador, reabre o banco (como ao reiniciar o app) e importa e
+ajuda e monta a janela principal. Com --plugin, também instala o plugin (pasta
+ou .zip) pelo gerenciador, reabre o banco (como ao reiniciar o app) e importa e
 exporta a amostra dele: confere que um plugin instalado depois encontra no
 pacote tudo o que usa. Escreve uma linha por conferência no
 relatório (ou na saída) e devolve 0 se tudo deu certo. O instalador do Windows
@@ -30,7 +30,8 @@ def _conferir_plugin(pasta_plugin: str, conferir) -> None:
     from app.nucleo import plugins
 
     master = servico.autenticar("autoteste", "senha-do-autoteste")
-    pacote = servico.preparar_plugin(master, "pasta", pasta_plugin)
+    origem = "zip" if str(pasta_plugin).lower().endswith(".zip") else "pasta"
+    pacote = servico.preparar_plugin(master, origem, pasta_plugin)
     servico.instalar_plugin(master, pacote.token, "senha-do-autoteste")
     servico.encerrar()
     servico.iniciar()                                  # como reiniciar o app: carrega e migra o plugin

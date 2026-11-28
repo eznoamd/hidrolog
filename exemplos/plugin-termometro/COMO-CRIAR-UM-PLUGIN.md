@@ -305,17 +305,34 @@ instalado, pela pasta atual (ou `--plugin-pasta`).
 
 Pelo gerenciador, o pacote vai para `<dados do app>/plugins/<codigo>/<versao>/` (a versão
 anterior fica guardada para voltar), com origem e SHA-256 registrados e auditados. Do GitHub,
-informe sempre a **tag ou release**: o app baixa
-`https://github.com/<dono>/<repo>/archive/refs/tags/<tag>.zip`, então o que está instalado
-não muda sozinho. Se o mesmo código vier das duas fontes, vale o de desenvolvimento e a tela
+informe sempre a **tag ou release**: se a release dessa tag tiver um `.zip` anexado, o app
+instala esse anexo; senão, baixa o código-fonte da tag
+(`https://github.com/<dono>/<repo>/archive/refs/tags/<tag>.zip`). Nos dois casos o que está
+instalado não muda sozinho. Se o mesmo código vier das duas fontes, vale o de desenvolvimento e a tela
 Plugins mostra o conflito.
 
 No app instalado pelo instalador do Windows, o plugin roda dentro do executável do Hidrolog e
 conta com o que vem nele: a biblioteca padrão do Python, numpy, matplotlib, netCDF4, SQLAlchemy,
-PySide6 e o `design`. Qualquer outra dependência em Python puro precisa vir dentro do pacote do
-plugin (por exemplo, uma subpasta com a biblioteca); dependências compiladas fora dessa lista não
-funcionam no app instalado. O autoteste do executável (`Hidrolog.exe --autoteste --plugin PASTA`)
-confere isso: instala o plugin, importa e exporta a amostra e monta as abas.
+PySide6 e o `design`. Dependências compiladas fora dessa lista não funcionam no app instalado.
+
+Uma dependência em **Python puro** que não esteja na lista vai **dentro do pacote** do plugin: o
+gerenciador põe a raiz do plugin no caminho de importação, então uma pasta com a biblioteca ao
+lado do pacote do plugin é importada normalmente, sem mudar nenhum `import`:
+
+```
+hidrolog-plugin-pluviometro-1.0.0.zip
+└── hidrolog-plugin-pluviometro-1.0.0/
+    ├── hidrolog-plugin.toml
+    ├── hidrolog_pluviometro/       o plugin
+    └── leitor_pluviometro/         a biblioteca de que ele depende (cópia do pacote)
+```
+
+Não liste essa biblioteca em `requer` (lá vai só o que o app precisa ter, como `numpy`) e
+mantenha o repositório do plugin sem a cópia: monte o `.zip` com um script no momento da
+versão e **anexe-o à release** da tag. Assim os dois caminhos de instalação trazem a
+dependência: o `.zip` baixado da release e a importação pelo GitHub, que prefere o anexo ao
+código-fonte. O autoteste do executável (`Hidrolog.exe --autoteste --plugin PASTA|.zip`) confere
+o pacote como o app instalado o vê: instala o plugin, importa e exporta a amostra e monta as abas.
 
 ## 12. Uso
 

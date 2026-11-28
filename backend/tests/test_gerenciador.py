@@ -151,7 +151,9 @@ def test_instalar_do_github_com_downloader_injetado(app_dados):
 
     pacote = servico.preparar_plugin(master, "github", url="https://github.com/laboratorio/plugin-termometro.git",
                                      tag="v0.1.0", baixar=baixar)
-    assert pedidos == ["https://github.com/laboratorio/plugin-termometro/archive/refs/tags/v0.1.0.zip"]
+    # sem release com anexo (a "API" devolve um zip, não JSON): vale o código-fonte da tag
+    assert pedidos == ["https://api.github.com/repos/laboratorio/plugin-termometro/releases/tags/v0.1.0",
+                       "https://github.com/laboratorio/plugin-termometro/archive/refs/tags/v0.1.0.zip"]
     assert (pacote.url, pacote.tag) == ("https://github.com/laboratorio/plugin-termometro", "v0.1.0")
     servico.instalar_plugin(master, pacote.token, SENHA)
     info = {p.codigo: p for p in servico.listar_plugins(master)}["termometro"]
@@ -182,8 +184,71 @@ def test_github_por_um_servidor_local(app_dados):
                                          tag="v0.1.0", base_github=f"http://127.0.0.1:{servidor.server_port}")
     finally:
         servidor.shutdown()
-    assert caminhos == ["/laboratorio/plugin-termometro/archive/refs/tags/v0.1.0.zip"]
+    assert caminhos == ["/api/repos/laboratorio/plugin-termometro/releases/tags/v0.1.0",
+                        "/laboratorio/plugin-termometro/archive/refs/tags/v0.1.0.zip"]
     assert pacote.codigo == "termometro"
+    servico.cancelar_plugin(master, pacote.token)
+
+
+def test_github_usa_o_zip_anexado_a_release(app_dados, tmp_path):
+    """Com um .zip anexado à release da tag, o gerenciador instala o anexo (o
+    pacote com as dependências embutidas), não o código-fonte da tag."""
+    _pasta, master = app_dados
+    com_dependencia = tmp_path / "pacote"
+    shutil.copytree(TERMOMETRO, com_dependencia, ignore=shutil.ignore_patterns("__pycache__"))
+    (com_dependencia / "biblioteca_embutida").mkdir()
+    (com_dependencia / "biblioteca_embutida" / "__init__.py").write_text("")
+    anexo = _zip_de(com_dependencia, "plugin-termometro-0.1.0/")
+    caminhos = []
+
+    class Manipulador(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            caminhos.append(self.path)
+            base = f"http://127.0.0.1:{self.server.server_port}"
+            if self.path.startswith("/api/"):
+                corpo = json.dumps({"assets": [
+                    {"name": "notas.txt", "browser_download_url": f"{base}/laboratorio/plugin-termometro/releases/download/v0.1.0/notas.txt"},
+                    {"name": "plugin-termometro-0.1.0.zip",
+                     "browser_download_url": f"{base}/laboratorio/plugin-termometro/releases/download/v0.1.0/plugin-termometro-0.1.0.zip"},
+                ]}).encode()
+            else:
+                corpo = anexo
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(corpo)
+
+        def log_message(self, *_):
+            pass
+
+    servidor = http.server.HTTPServer(("127.0.0.1", 0), Manipulador)
+    threading.Thread(target=servidor.serve_forever, daemon=True).start()
+    try:
+        pacote = servico.preparar_plugin(master, "github", url="https://github.com/laboratorio/plugin-termometro",
+                                         tag="v0.1.0", base_github=f"http://127.0.0.1:{servidor.server_port}")
+    finally:
+        servidor.shutdown()
+    assert caminhos == ["/api/repos/laboratorio/plugin-termometro/releases/tags/v0.1.0",
+                        "/laboratorio/plugin-termometro/releases/download/v0.1.0/plugin-termometro-0.1.0.zip"]
+    assert pacote.arquivos == sum(1 for p in com_dependencia.rglob("*") if p.is_file())   # veio a dependência
+    servico.cancelar_plugin(master, pacote.token)
+
+
+def test_github_ignora_anexo_de_outro_endereco(app_dados):
+    """Um anexo que não seja um download do próprio repositório é ignorado."""
+    _pasta, master = app_dados
+    pedidos = []
+
+    def baixar(url):
+        pedidos.append(url)
+        if "api.github.com" in url:
+            return json.dumps({"assets": [{"name": "pacote.zip",
+                                           "browser_download_url": "https://exemplo.com/pacote.zip"}]}).encode()
+        return _zip_de(TERMOMETRO, "plugin-termometro-0.1.0/")
+
+    pacote = servico.preparar_plugin(master, "github", url="https://github.com/laboratorio/plugin-termometro",
+                                     tag="v0.1.0", baixar=baixar)
+    assert pedidos[-1] == "https://github.com/laboratorio/plugin-termometro/archive/refs/tags/v0.1.0.zip"
+    assert "https://exemplo.com/pacote.zip" not in pedidos
     servico.cancelar_plugin(master, pacote.token)
 
 

@@ -125,7 +125,8 @@ conferido antes de entrar: contrato compatível, código único, módulo import�
 problema não é carregado, os dados dele continuam no banco e o motivo aparece na tela de plugins.
 
 O gerenciador (`gerenciador.py`) instala a partir de uma pasta, de um `.zip` ou de um repositório
-do GitHub (por tag). Ele lê o manifesto `hidrolog-plugin.toml` sem executar nada do plugin, mostra o
+do GitHub (por tag, preferindo o `.zip` anexado à release, que pode trazer dependências embutidas,
+ao código-fonte da tag). Ele lê o manifesto `hidrolog-plugin.toml` sem executar nada do plugin, mostra o
 que vai entrar, exige a senha do master (três tentativas) e só então copia o pacote para a pasta
 de plugins, guardando as versões anteriores para permitir voltar atrás. Desativar e reativar
 também pedem a senha. Tudo, inclusive as tentativas recusadas, vai para a tabela de auditoria, e

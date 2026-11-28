@@ -22,7 +22,8 @@ o motivo), em conflito, ou instalado aguardando reinício.
 
 1. Clique em **Importar plugin** e escolha a origem:
    - **Do computador (pasta ou .zip):** a pasta do plugin ou o pacote `.zip`;
-   - **Repositório do GitHub:** endereço e versão (tag).
+   - **Repositório do GitHub:** endereço e versão (tag). Se a release dessa versão tiver um `.zip`
+     anexado, é ele que é instalado; senão, o código-fonte da versão.
 2. O app **prepara** o plugin (copia e confere, **sem executar nada dele**). Um indicador aparece
    sobre a lista enquanto isso.
 3. Confira a **confirmação**: nome, versão, origem, autor, contrato, a impressão digital

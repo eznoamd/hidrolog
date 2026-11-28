@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import io
+import json
 import os
 import re
 import shutil
@@ -279,6 +280,32 @@ def url_da_tag(url_repositorio: str, tag: str, base: str = "https://github.com")
             f"{base.rstrip('/')}/{dono}/{repo}/archive/refs/tags/{urllib.parse.quote(tag, safe='')}.zip")
 
 
+def url_api_da_release(url_repositorio: str, tag: str, base: str = "https://github.com") -> str:
+    """URL da API do GitHub com os dados da release da tag (os arquivos anexados)."""
+    dono, repo = url_da_tag(url_repositorio, tag, base)[0].rsplit("/", 2)[-2:]
+    api = "https://api.github.com" if base.rstrip("/") == "https://github.com" else f"{base.rstrip('/')}/api"
+    return f"{api}/repos/{dono}/{repo}/releases/tags/{urllib.parse.quote(tag.strip(), safe='')}"
+
+
+def _baixar_da_tag(url_repo: str, tag: str, base: str, baixar: Baixar) -> bytes:
+    """O pacote da tag: o .zip anexado à release, se houver (é ele que traz as
+    dependências embutidas do plugin); senão, o código-fonte da tag. O anexo só
+    vale se vier do próprio repositório (github.com/<dono>/<repo>/releases/download/)."""
+    url_zip = url_da_tag(url_repo, tag, base)[1]
+    try:
+        release = json.loads(baixar(url_api_da_release(url_repo, tag, base)).decode("utf-8"))
+        anexos = [a for a in release.get("assets", []) if str(a.get("name", "")).lower().endswith(".zip")]
+    except (ErroServico, ValueError, AttributeError, UnicodeDecodeError):
+        anexos = []          # sem release, sem anexo ou API fora do ar: código-fonte da tag
+    dono, repo = url_repo.rstrip("/").rsplit("/", 2)[-2:]
+    permitido = f"{base.rstrip('/')}/{dono}/{repo}/releases/download/"
+    for anexo in anexos:
+        url = str(anexo.get("browser_download_url", ""))
+        if url.startswith(permitido):
+            return baixar(url)
+    return baixar(url_zip)
+
+
 def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = None, tag: Optional[str] = None,
              baixar: Optional[Baixar] = None, base_github: str = "https://github.com",
              usuario_id: int = 0) -> PacotePreparado:
@@ -305,13 +332,13 @@ def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = No
                     raise ErroServico(f"o pacote passa de {MAX_BYTES_DOWNLOAD // (1024 * 1024)} MB")
                 dados = local.read_bytes()
             else:
-                url_repo, url_zip = url_da_tag(url, tag, base_github)
+                url_repo, _url_zip = url_da_tag(url, tag, base_github)
                 confiaveis = [c.rstrip("/").lower() for c in plugins.ler_estado(plugins.diretorio())
                               .get("github_confiaveis", [])]
                 if confiaveis and not any(url_repo.lower() == c or url_repo.lower().startswith(c + "/")
                                           for c in confiaveis):
                     raise ErroServico(f"{url_repo} nao esta na lista de repositorios confiaveis do app")
-                dados = (baixar or baixar_padrao)(url_zip)
+                dados = _baixar_da_tag(url_repo, tag, base_github, baixar or baixar_padrao)
             sha = hashlib.sha256(dados).hexdigest()
             tamanho = _extrair_zip(dados, pasta)
             raiz = _raiz_do_pacote(pasta)
