@@ -60,3 +60,8 @@ módulo do plugin, e é declarada no manifesto em `embutidos` (ex.: `embutidos =
 Monte o `.zip` com essa cópia no momento da versão e **anexe-o à release** da tag no GitHub:
 importando pelo GitHub, o app instala esse anexo, e não o "Source code", que não traz a
 biblioteca. Um pacote sem uma biblioteca declarada em `embutidos` é recusado antes de instalar.
+
+Uma biblioteca na raiz não pode ter o nome de um módulo que o app já tem nem de uma que outro
+plugin instalado já traga: o pacote é recusado. Para não colidir com nada, prefira pôr a cópia
+dentro do pacote do plugin (numa pasta `_vendor/` ao lado dos módulos dele) e importá-la com
+import relativo.

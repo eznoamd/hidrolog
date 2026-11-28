@@ -333,3 +333,53 @@ def test_manifesto_versao_ficha():
     for invalida in (0, "2", True):
         with pytest.raises(ErroManifesto, match="versao_ficha"):
             Manifesto.de_dict(dict(base, versao_ficha=invalida))
+
+
+# ------------------------------------------------------------------ tarefa 7
+
+def _com_biblioteca(pasta: Path, nome: str) -> Path:
+    (pasta / nome).mkdir()
+    (pasta / nome / "__init__.py").write_text("")
+    return pasta
+
+
+def _outro_plugin(destino: Path, codigo: str) -> Path:
+    """Uma cópia do termômetro com outro código e outro módulo."""
+    pasta = _copia_termometro(destino, codigo=codigo, nome="Outro sensor", modulo=f"hidrolog_{codigo}")
+    (pasta / "hidrolog_termometro").rename(pasta / f"hidrolog_{codigo}")
+    return pasta
+
+
+def test_biblioteca_que_o_app_ja_tem_e_recusada(app_dados, tmp_path):
+    _pasta, master = app_dados
+    pacote = _com_biblioteca(_copia_termometro(tmp_path / "p"), "sqlalchemy")
+    with pytest.raises(ErroServico, match="sqlalchemy") as erro:
+        servico.preparar_plugin(master, "pasta", pacote)
+    assert "_vendor" in str(erro.value)
+
+
+def test_mesma_biblioteca_em_dois_plugins_e_recusada(app_dados, tmp_path, monkeypatch):
+    """O segundo plugin com a mesma biblioteca de topo é recusado, com o nome do
+    primeiro; uma versão nova do mesmo plugin com a mesma biblioteca passa,
+    mesmo com a versão ativa no caminho de importação (como no app aberto)."""
+    pasta, master = app_dados
+    _instalar(master, _com_biblioteca(_copia_termometro(tmp_path / "t"), "leitor_comum"))
+    outro = _com_biblioteca(_outro_plugin(tmp_path / "o", "pluviometro"), "leitor_comum")
+    with pytest.raises(ErroServico, match="leitor_comum") as erro:
+        servico.preparar_plugin(master, "pasta", outro)
+    assert "Termômetro de exemplo (termometro)" in str(erro.value)
+
+    monkeypatch.syspath_prepend(str(pasta / "plugins" / "termometro" / "0.1.0"))
+    nova = _com_biblioteca(_copia_termometro(tmp_path / "t2", versao="0.2.0"), "leitor_comum")
+    servico.cancelar_plugin(master, servico.preparar_plugin(master, "pasta", nova).token)
+
+
+def test_pasta_solta_no_diretorio_atual_nao_conta(app_dados, tmp_path, monkeypatch):
+    """Uma pasta sem __init__.py com o nome da biblioteca no diretório atual
+    (namespace package) não é uma biblioteca do app."""
+    _pasta, master = app_dados
+    solta = tmp_path / "solta"
+    (solta / "leitor_solto").mkdir(parents=True)
+    monkeypatch.syspath_prepend(str(solta))
+    pacote = _com_biblioteca(_copia_termometro(tmp_path / "p"), "leitor_solto")
+    servico.cancelar_plugin(master, servico.preparar_plugin(master, "pasta", pacote).token)

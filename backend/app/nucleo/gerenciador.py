@@ -432,6 +432,61 @@ def preparar(origem: str, caminho: Optional[str] = None, url: Optional[str] = No
     return pacote
 
 
+# pastas e scripts comuns na raiz de um repositorio que o plugin nao importa
+_NAO_SAO_MODULOS = {"tests", "test", "testes", "docs", "setup", "conftest", "noxfile"}
+
+
+def _modulos_de_topo(raiz: Path) -> set[str]:
+    """Os modulos importaveis da raiz do pacote: pastas com __init__.py e arquivos .py."""
+    nomes = {p.name for p in raiz.iterdir() if p.is_dir() and (p / "__init__.py").is_file()}
+    nomes |= {p.stem for p in raiz.iterdir() if p.is_file() and p.suffix == ".py"}
+    return {n for n in nomes if n.isidentifier()} - _NAO_SAO_MODULOS
+
+
+def _dentro(caminho: Optional[str], pasta: Path) -> bool:
+    try:
+        return bool(caminho) and Path(caminho).resolve().is_relative_to(pasta.resolve())
+    except (OSError, ValueError):
+        return False
+
+
+def _conferir_modulos(pacote: PacotePreparado, raiz: Path) -> None:
+    """A raiz do plugin vai para o caminho de importacao, entao uma biblioteca
+    embutida ali disputa o nome com a do app (que vale, pois a pasta do plugin
+    entra no fim do sys.path) e com a de outro plugin (vale a do primeiro
+    carregado). Os dois casos sao recusados."""
+    base = plugins.diretorio()
+    meus = _modulos_de_topo(raiz)
+    alternativa = (f"Embuta a biblioteca dentro do pacote do plugin ({pacote.modulo.split('.')[0]}/_vendor/) e "
+                   "importe-a com import relativo.")
+    if base is not None:
+        for codigo, registro in sorted(plugins.ler_estado(base)["plugins"].items()):
+            pasta = base / codigo / str(registro.get("versao") or "")
+            if codigo == pacote.codigo or not registro.get("versao") or not pasta.is_dir():
+                continue
+            comuns = sorted(meus & _modulos_de_topo(pasta))
+            if comuns:
+                try:
+                    nome = ler_manifesto(pasta).nome
+                except ErroManifesto:
+                    nome = codigo
+                raise ErroServico(f"o pacote traz {', '.join(comuns)}, que ja vem no plugin {nome} ({codigo}). "
+                                  "Com o mesmo nome, um plugin usaria a copia do outro e a atualizacao de um "
+                                  f"poderia quebrar o outro. {alternativa}")
+    for nome in sorted(meus - {pacote.modulo.split(".")[0]}):
+        try:
+            spec = importlib.util.find_spec(nome)
+        except (ImportError, ValueError):
+            spec = None
+        if spec is None or spec.origin in (None, "namespace"):
+            continue            # nada, ou so uma pasta com esse nome no diretorio atual (namespace package)
+        origem = spec.origin or next(iter(spec.submodule_search_locations or []), None)
+        if base is not None and _dentro(origem, base / pacote.codigo):
+            continue            # a mesma biblioteca da versao ativa deste plugin
+        raise ErroServico(f"o pacote traz {nome}, que ja existe no Hidrolog. A copia do plugin seria ignorada "
+                          f"(vale a do app) ou trocaria a do app. {alternativa}")
+
+
 def _validar(pacote: PacotePreparado, raiz: Path) -> None:
     if not contrato_compativel(pacote.contrato):
         raise ErroServico(f"o plugin usa o contrato {pacote.contrato}, incompativel com o do app "
@@ -443,6 +498,7 @@ def _validar(pacote: PacotePreparado, raiz: Path) -> None:
         if not ((raiz / nome / "__init__.py").is_file() or (raiz / f"{nome}.py").is_file()):
             raise ErroServico(f"o pacote nao traz {nome}, que o plugin declara como embutida. Use o .zip "
                               "anexado a release do plugin, nao o Source code (codigo-fonte) da tag.")
+    _conferir_modulos(pacote, raiz)
     faltando = [r for r in pacote.requer if importlib.util.find_spec(r.split("[")[0].strip()) is None]
     if faltando:
         raise ErroServico("o app nao tem as dependencias que o plugin exige: " + ", ".join(faltando)

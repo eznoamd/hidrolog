@@ -272,7 +272,7 @@ def _carregar_pasta(estado: dict) -> None:
             continue
         try:
             if str(pasta) not in sys.path:
-                sys.path.insert(0, str(pasta))
+                sys.path.append(str(pasta))     # no fim: o ambiente do app tem prioridade
             plugin = importlib.import_module(manifesto.modulo).PLUGIN
         except Exception as erro:  # noqa: BLE001
             log.exception("plugin %s (pasta) nao carregou", codigo)

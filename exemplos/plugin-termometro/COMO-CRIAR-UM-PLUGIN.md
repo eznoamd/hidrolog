@@ -366,6 +366,26 @@ recusa um pacote que não traga cada nome dessa lista na raiz (uma pasta com `__
 arquivo `.py`), com a mensagem de usar o `.zip` da release. Sem isso, um pacote sem a biblioteca
 seria aceito e o plugin só falharia depois de reiniciar (`ModuleNotFoundError`).
 
+Uma biblioteca na raiz entra no caminho de importação **depois** das do app, e o nome dela vale
+para o app inteiro. Por isso o gerenciador recusa um pacote que traga na raiz um módulo que o
+app já tem (um `sqlalchemy/`, por exemplo, seria ignorado ou trocaria o do app) ou que outro
+plugin instalado já traga (a atualização de um quebraria o outro). A alternativa recomendada,
+que não colide com nada, é embutir a biblioteca **dentro** do pacote do plugin e importá-la com
+import relativo:
+
+```
+hidrolog_pluviometro/
+├── __init__.py
+├── dados.py                    from ._vendor import leitor_pluviometro
+└── _vendor/
+    ├── __init__.py
+    └── leitor_pluviometro/     cópia da biblioteca
+```
+
+Nesse caso a biblioteca já vem com o módulo do plugin e não precisa ir em `embutidos`. Se a
+própria biblioteca importar a si mesma com import absoluto (`from leitor_pluviometro import x`),
+troque por import relativo na cópia.
+
 Mantenha o repositório do plugin sem a cópia: monte o `.zip` com um script no momento da
 versão e **anexe-o à release** da tag. Assim os dois caminhos de instalação trazem a
 dependência: o `.zip` baixado da release e a importação pelo GitHub. Pelo GitHub, o app consulta
