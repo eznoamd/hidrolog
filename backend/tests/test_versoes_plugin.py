@@ -5,7 +5,10 @@ GitHub, ordem de versões, ficha, módulos que colidem, recarga no mesmo process
 import sqlite3
 from pathlib import Path
 
+import pytest
+
 from app import servico
+from app.nucleo.erros import ErroServico
 
 from .conftest import SENHA
 from .test_gerenciador import TERMOMETRO, _auditoria, _copia_termometro, _instalar, _reabrir, app_dados  # noqa: F401
@@ -58,3 +61,31 @@ def test_migracao_que_falha_nao_impede_o_app_de_abrir(app_dados, tmp_path):
     servico.voltar_versao_plugin(master, "termometro", "0.1.0", SENHA)
     reaberto = _reabrir(pasta)
     assert (reaberto["estado"], reaberto["versao"]) == ("ativo", "0.1.0")
+
+
+# ------------------------------------------------------------------ tarefa 2
+
+def test_revisao_renomeada_e_recusada_no_preparar(app_dados, tmp_path):
+    """Uma versão nova que troca o revision da 0001 é recusada antes de instalar."""
+    _pasta, master = app_dados
+    _instalar(master, TERMOMETRO)
+    v2 = _copia_termometro(tmp_path / "v2", versao="0.2.0")
+    migracao = v2 / "hidrolog_termometro" / "migracoes" / "termometro_0001_inicial.py"
+    migracao.write_text(migracao.read_text().replace('revision = "termometro_0001"', 'revision = "t0001"'))
+    with pytest.raises(ErroServico, match="termometro_0001") as erro:
+        servico.preparar_plugin(master, "pasta", v2)
+    assert "voltar versão" in str(erro.value)
+    assert ("importar", "recusado") in _auditoria(master)
+
+
+def test_versao_sem_as_migracoes_da_ativa_e_recusada(app_dados, tmp_path):
+    """Importar como atualização uma versão que não conhece a 0002 da ativa (ex.:
+    uma mais antiga) é recusado: as revisões do banco sumiriam."""
+    _pasta, master = app_dados
+    v2 = _copia_termometro(tmp_path / "v2", versao="0.2.0")
+    _migracao(v2, "termometro_0002", "termometro_0002", "termometro_0001",
+              '    op.add_column("termometro_leitura", sa.Column("umidade", sa.Float(), nullable=True))')
+    _instalar(master, v2)
+    antiga = _copia_termometro(tmp_path / "antiga", versao="0.1.5")
+    with pytest.raises(ErroServico, match="termometro_0002"):
+        servico.preparar_plugin(master, "pasta", antiga)

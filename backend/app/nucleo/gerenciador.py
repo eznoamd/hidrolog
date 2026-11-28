@@ -233,17 +233,40 @@ def _hash_pasta(pasta: Path) -> str:
     return h.hexdigest()
 
 
-def _revisoes(pasta: Path) -> set[str]:
-    """Revisoes Alembic das migracoes do pacote, lidas como texto."""
-    saida = set()
-    for arquivo in pasta.rglob("*.py"):
-        if "migracoes" not in arquivo.parts:
+def _revisoes_arquivos(pasta: Path) -> dict[str, str]:
+    """Revisoes Alembic das migracoes do pacote, lidas como texto (sem
+    importar nada): {revisao: sha256 do arquivo}."""
+    saida = {}
+    for arquivo in sorted(pasta.rglob("*.py")):
+        if "migracoes" not in arquivo.relative_to(pasta).parts:
             continue
-        m = re.search(r"^revision\s*(?::\s*str\s*)?=\s*['\"]([^'\"]+)['\"]", arquivo.read_text("utf-8", "replace"),
+        dados = arquivo.read_bytes()
+        m = re.search(r"^revision\s*(?::\s*str\s*)?=\s*['\"]([^'\"]+)['\"]", dados.decode("utf-8", "replace"),
                       re.MULTILINE)
         if m:
-            saida.add(m.group(1))
+            saida[m.group(1)] = hashlib.sha256(dados).hexdigest()
     return saida
+
+
+def _revisoes(pasta: Path) -> set[str]:
+    """Revisoes Alembic das migracoes do pacote, lidas como texto."""
+    return set(_revisoes_arquivos(pasta))
+
+
+def _conferir_migracoes(anterior: Path, nova: Path, versao_anterior: str, versao_nova: str) -> None:
+    """Recusa uma versao nova que nao traga todas as migracoes da ativa. Uma
+    revisao que some (renomeada ou removida) parece um plugin removido para o
+    banco: o branch recomeca e a primeira migracao roda de novo sobre as
+    tabelas que ja existem."""
+    if not anterior.is_dir():
+        return
+    faltando = sorted(set(_revisoes_arquivos(anterior)) - set(_revisoes_arquivos(nova)))
+    if faltando:
+        raise ErroServico(
+            f"a versão {versao_nova} não traz as migrações {', '.join(faltando)}, que a versão ativa "
+            f"({versao_anterior}) tem. Migrações publicadas são permanentes: não podem ser renomeadas nem "
+            "removidas numa versão nova (peça ao autor do plugin uma versão que as mantenha). Para usar uma "
+            "versão anterior que já esteja guardada, use voltar versão.")
 
 
 def _tabelas(pasta: Path) -> list[str]:
@@ -385,6 +408,8 @@ def _validar(pacote: PacotePreparado, raiz: Path) -> None:
         if pacote.versao in instaladas:
             raise ErroServico(f"a versao {pacote.versao} de {pacote.nome} ja esta instalada; "
                               "use voltar versao para ativa-la")
+        _conferir_migracoes(plugins.diretorio() / pacote.codigo / atual["versao"], raiz,
+                            atual["versao"], pacote.versao)
     elif carregado is not None or pacote.codigo in situacoes:
         modulo_existente = carregado.manifesto.modulo if carregado else ""
         if modulo_existente and modulo_existente.split(".")[0] != pacote.modulo.split(".")[0]:
