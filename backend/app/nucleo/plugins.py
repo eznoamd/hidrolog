@@ -157,6 +157,22 @@ def marcar_falha(codigo: str, motivo: str) -> None:
         _situacoes[codigo] = replace(situacao, estado="com falha", motivo=motivo)
 
 
+def avisar(codigo: str, aviso: str) -> None:
+    """Acrescenta um aviso ao motivo de um plugin que continua carregado."""
+    situacao = _situacoes.get(codigo)
+    if situacao is not None and aviso not in situacao.motivo:
+        _situacoes[codigo] = replace(situacao, motivo="; ".join(m for m in (situacao.motivo, aviso) if m))
+
+
+def _conferir_ficha(plugin: Plugin) -> None:
+    """O versao_ficha do manifesto (lido pelo gerenciador sem executar codigo)
+    precisa bater com o do Plugin; se nao bater, vale o do Plugin."""
+    declarada = plugin.manifesto.versao_ficha
+    if declarada is not None and declarada != plugin.versao_ficha:
+        log.warning("plugin %s: o manifesto declara versao_ficha = %s, mas o Plugin usa %s; vale o do Plugin",
+                    plugin.codigo, declarada, plugin.versao_ficha)
+
+
 _MANTER = object()
 
 
@@ -217,6 +233,7 @@ def _carregar_entry_points(estado: dict) -> None:
             if plugin.migracoes:
                 _migracoes_inativas[plugin.codigo] = plugin.migracoes
             continue
+        _conferir_ficha(plugin)
         _registro[plugin.codigo] = plugin
         _situacoes[plugin.codigo] = _situacao(plugin, "interno", caminho=_pasta_do_modulo(plugin.manifesto.modulo))
 
@@ -265,6 +282,7 @@ def _carregar_pasta(estado: dict) -> None:
         if motivo:
             _situacoes[codigo] = replace(situacao, estado="incompativel", motivo=motivo)
             continue
+        _conferir_ficha(plugin)
         _registro[codigo] = plugin
         _situacoes[codigo] = situacao
         _caminhos_importacao[codigo] = str(pasta)

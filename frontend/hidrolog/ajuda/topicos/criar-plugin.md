@@ -36,6 +36,11 @@ alteração.
 Se uma migração falhar ao abrir o app, ela é desfeita, o banco fica como estava e o plugin
 aparece **com falha**; o master pode voltar para a versão anterior na tela Plugins.
 
+A **ficha** do equipamento também tem versão: ao mudar os campos, aumente `versao_ficha` no
+`Plugin` e no manifesto (o mesmo número) e dê a função que converte os atributos antigos. A
+conversão só tem ida: voltar para uma versão com ficha menor é recusado, e o caminho é restaurar
+a cópia do banco feita antes da conversão.
+
 ## Testar
 
 O **kit de conformidade** confere o plugin contra o contrato, usando a amostra de dados que vem

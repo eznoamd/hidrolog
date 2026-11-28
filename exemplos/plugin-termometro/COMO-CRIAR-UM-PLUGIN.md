@@ -50,6 +50,7 @@ icone = "cloud-rain"                   # um ícone Lucide de design/assets/icone
 modulo = "hidrolog_pluviometro"        # pacote Python com o objeto PLUGIN
 requer = []                            # dependências compiladas que o app precisa ter (numpy, netCDF4...)
 embutidos = []                         # bibliotecas que vêm dentro do pacote (opcional; ver a seção 11)
+versao_ficha = 1                       # a mesma de Plugin.versao_ficha (opcional; ver a seção 5)
 tabelas = ["pluviometro_leitura"]      # só para mostrar na confirmação da instalação
 cadastro = ["Resolução da báscula", "Área de captação"]   # idem
 ```
@@ -196,6 +197,14 @@ Tipos: `texto`, `inteiro`, `decimal`, `booleano`, `data`, `escolha` (com `opcoes
 recente da `coluna`, ou o metadado do plano com a mesma chave). Os valores ficam em
 `equipamento.atributos` (JSON), com `versao_ficha`. Se a ficha mudar, aumente
 `Plugin.versao_ficha` e dê uma `migrar_atributos(atributos, versao_antiga) -> dict`.
+
+Declare o mesmo número em `versao_ficha` no manifesto: é por ele que o gerenciador sabe a ficha
+de uma versão guardada sem executar código. Ao abrir, o app copia o banco antes de atualizar a
+ficha dos equipamentos; se `migrar_atributos` levantar uma exceção, a atualização é desfeita e o
+plugin fica **com falha**, sem impedir o app de abrir. A migração da ficha só tem ida: "voltar
+versão" para uma versão com ficha menor que a dos equipamentos é recusado, e o caminho é
+restaurar o backup feito antes da atualização da ficha. Sem o campo no manifesto, o gerenciador
+procura `versao_ficha = N` (ou `VERSAO_FICHA = N`) no código, como texto, e senão considera 1.
 
 ## 6. Regras de qualidade
 

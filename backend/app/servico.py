@@ -16,6 +16,7 @@ hidrolog_<sensor>.consultas). O nucleo nao conhece nenhum sensor.
 from __future__ import annotations
 
 import io
+import logging
 import os
 import re
 from contextlib import contextmanager
@@ -91,9 +92,9 @@ def iniciar(url: Optional[str] = None, config: Optional[Configuracao] = None) ->
     if _banco is not None:
         _banco.fechar()
     _banco = Banco(url or _config.database_url)
-    with _banco.sessao() as sessao:
-        gerenciador.sincronizar(sessao)
     migrar_atributos()
+    with _banco.sessao() as sessao:
+        gerenciador.sincronizar(sessao)      # depois da ficha: um plugin que falhou nela aparece com falha
     reavaliar_equipamentos()
     with _banco.sessao() as sessao:
         versoes = {s.codigo: s.versao for s in plugins.situacoes() if s.estado != "conflito"}
@@ -650,19 +651,58 @@ def _atualizar_atributos_das_leituras(sessao: Session, equipamento: modelos.Equi
 
 def migrar_atributos() -> int:
     """Ao abrir: equipamentos com a ficha numa versao antiga passam pela
-    migracao de atributos do plugin (Plugin.migrar_atributos). Devolve quantos."""
+    migracao de atributos do plugin (Plugin.migrar_atributos). Devolve quantos.
+
+    Antes do primeiro equipamento alterado, o banco e copiado (backup_banco).
+    Cada plugin vai na sua transacao: uma excecao desfaz so a dele, tira o
+    plugin do registro ("com falha", auditado) e o app abre. Um equipamento
+    com a ficha mais nova que a do plugin (veio de uma versao mais nova) vira
+    aviso na tela Plugins."""
+    from .nucleo.banco import backup_banco
+
+    Equip = modelos.Equipamento
+    pendentes = []
+    for plugin in plugins.todos():
+        with banco().sessao() as sessao:
+            fichas = [v or 0 for v in sessao.scalars(select(Equip.versao_ficha).where(Equip.tipo_sensor == plugin.codigo))]
+        if fichas and max(fichas) > plugin.versao_ficha:
+            plugins.avisar(plugin.codigo, f"ha equipamentos com a ficha {max(fichas)}, mais nova que a desta versao "
+                                          f"({plugin.versao_ficha}): os atributos podem estar num formato que ela "
+                                          "nao entende. Atualize o plugin ou restaure o backup do banco.")
+        if plugin.migrar_atributos is not None and any(v < plugin.versao_ficha for v in fichas):
+            pendentes.append(plugin)
+    if not pendentes:
+        return 0
+    copia = backup_banco(banco().url, "antes-ficha-" + "-".join(f"{p.codigo}{p.versao_ficha}" for p in pendentes))
+    if copia is not None:
+        _auditar_sistema("migrar", "ok", detalhes=f"ficha de {', '.join(p.codigo for p in pendentes)}; "
+                                                    f"backup do banco antes: {copia}")
     n = 0
-    with banco().sessao() as sessao:
-        for plugin in plugins.todos():
-            if plugin.migrar_atributos is None:
-                continue
-            for e in sessao.scalars(select(modelos.Equipamento).where(
-                    modelos.Equipamento.tipo_sensor == plugin.codigo)):
-                if (e.versao_ficha or 0) < plugin.versao_ficha:
-                    e.atributos = plugin.migrar_atributos(dict(e.atributos or {}), e.versao_ficha or 0)
-                    e.versao_ficha = plugin.versao_ficha
-                    n += 1
+    for plugin in pendentes:
+        try:
+            with banco().sessao() as sessao:
+                alterados = 0
+                for e in sessao.scalars(select(Equip).where(Equip.tipo_sensor == plugin.codigo)):
+                    if (e.versao_ficha or 0) < plugin.versao_ficha:
+                        e.atributos = plugin.migrar_atributos(dict(e.atributos or {}), e.versao_ficha or 0)
+                        e.versao_ficha = plugin.versao_ficha
+                        alterados += 1
+            n += alterados
+        except Exception as erro:  # noqa: BLE001 - um plugin com a migracao da ficha quebrada nao derruba o app
+            logging.getLogger("hidrolog.servico").exception("migracao da ficha do plugin %s falhou", plugin.codigo)
+            detalhe = f"{type(erro).__name__}: {erro}"
+            plugins.marcar_falha(plugin.codigo, f"a atualizacao da ficha dos equipamentos falhou e foi desfeita "
+                                                f"({detalhe.splitlines()[0][:300]}). Use voltar versao para a "
+                                                "versao anterior ou instale uma versao corrigida.")
+            _auditar_sistema("migrar", "erro", codigo=plugin.codigo, versao=plugin.manifesto.versao,
+                             detalhes=f"ficha {plugin.versao_ficha}, desfeita: {detalhe}"[:2000])
     return n
+
+
+def _auditar_sistema(acao: str, resultado: str, **campos) -> None:
+    """Auditoria de algo que o app fez sozinho ao abrir (sem usuario)."""
+    with banco().sessao() as sessao:
+        gerenciador.auditar(sessao, None, acao, resultado, **campos)
 
 
 # ---------------------------------------------------------------- envios

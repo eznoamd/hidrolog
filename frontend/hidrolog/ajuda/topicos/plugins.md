@@ -45,8 +45,19 @@ biblioteca que o plugin declara como embutida (use o `.zip` da release, não o "
   importar dados para os equipamentos dele; os equipamentos e os dados **continuam no banco**
   (consulta e exportação genérica). **Reativar** traz tudo de volta.
 - **Voltar versão:** volta para uma versão instalada antes (o app guarda as versões anteriores).
+  É recusado quando a versão atual já mudou o banco de um jeito que a anterior não conhece (uma
+  migração nova, ou a ficha dos equipamentos num formato mais novo); nesse caso o caminho é
+  restaurar a cópia do banco feita antes da mudança (arquivo `hidrolog.backup-...` na pasta de
+  dados do app).
 
 As três ações pedem a senha do master e valem ao reiniciar.
+
+## Quando um plugin fica "com falha"
+
+Se a atualização do banco de um plugin (as tabelas ou a ficha dos equipamentos) falhar ao abrir
+o app, ela é **desfeita**: o banco fica como estava antes, o app abre normalmente e só aquele
+plugin fica **com falha**, com o motivo na tabela. Use **Voltar versão** para a versão anterior
+e reinicie, ou instale uma versão corrigida. A falha fica registrada na auditoria.
 
 ## Repositórios confiáveis e auditoria
 

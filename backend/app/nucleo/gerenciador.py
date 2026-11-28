@@ -37,7 +37,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from hidrolog_nucleo.plugin import NOME_MANIFESTO, ErroManifesto, contrato_compativel, ler_manifesto
@@ -45,7 +45,7 @@ from hidrolog_nucleo.plugin import NOME_MANIFESTO, ErroManifesto, contrato_compa
 from . import plugins
 from .erros import ErroPermissao, ErroServico, NaoEncontrado
 from .extracao import normalizar_caminho
-from .modelos import AuditoriaPlugin, PluginInstalado
+from .modelos import AuditoriaPlugin, Equipamento, PluginInstalado
 
 MAX_BYTES_PACOTE = 64 * 1024 * 1024        # descompactado
 MAX_BYTES_DOWNLOAD = 32 * 1024 * 1024
@@ -518,6 +518,22 @@ def _chave_versao(v: str):
     return (0, base, _PESO_SUFIXO[m.group(4)], partes, "")
 
 
+_FICHA_NO_CODIGO = re.compile(r"\bversao_ficha\s*(?::\s*int\s*)?=\s*(\d+)\b", re.IGNORECASE)
+
+
+def versao_ficha_do_pacote(pasta: Path) -> int:
+    """A versao da ficha de uma versao guardada, sem executar codigo: a do
+    manifesto; num manifesto sem o campo (plugins anteriores a ele), a maior
+    atribuicao `versao_ficha = N` (ou `VERSAO_FICHA = N`) no codigo do pacote,
+    lida como texto; senao 1, o padrao do Plugin."""
+    manifesto = ler_manifesto(pasta)
+    if manifesto.versao_ficha is not None:
+        return manifesto.versao_ficha
+    numeros = [int(n) for arquivo in sorted((pasta / manifesto.modulo.split(".")[0]).rglob("*.py"))
+               for n in _FICHA_NO_CODIGO.findall(arquivo.read_text("utf-8", "replace"))]
+    return max(numeros, default=1)
+
+
 def instalar(sessao: Session, usuario, pacote: PacotePreparado, raiz: Path) -> Path:
     """Copia o pacote preparado para a pasta de plugins (atomico) e o marca como ativo."""
     base = plugins.diretorio()
@@ -587,6 +603,14 @@ def trocar_versao(sessao: Session, codigo: str, versao: str, revisoes_aplicadas:
             f"a versao {atual['versao']} ja aplicou no banco migracoes que a {versao} nao conhece "
             f"({', '.join(aplicadas)}). Para voltar, restaure o backup do banco feito antes dessas migracoes "
             "(arquivo hidrolog.backup-... na pasta de dados do app).")
+    ficha_destino = versao_ficha_do_pacote(base / codigo / versao)
+    ficha_banco = sessao.scalar(select(func.max(Equipamento.versao_ficha)).where(Equipamento.tipo_sensor == codigo))
+    if ficha_banco and ficha_banco > ficha_destino:
+        raise ErroServico(
+            f"os equipamentos de {codigo} ja estao na ficha {ficha_banco}, e a versao {versao} so conhece a ficha "
+            f"{ficha_destino}: os atributos ficariam num formato que ela nao entende. Para voltar, restaure o "
+            f"backup do banco feito antes da atualizacao da ficha (arquivo hidrolog.backup-...-antes-ficha-... "
+            "na pasta de dados do app).")
     registro = dict(atual, versao=versao, ativo=True)
     linha = sessao.scalar(select(PluginInstalado).where(PluginInstalado.codigo == codigo,
                                                         PluginInstalado.versao == versao))

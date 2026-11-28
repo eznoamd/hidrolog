@@ -86,7 +86,10 @@ class Manifesto:
     embutidos: bibliotecas que vem dentro do pacote do plugin (na raiz, ao
               lado do modulo); o instalador recusa um pacote que nao as traga
               (ex.: o codigo-fonte da tag no lugar do .zip da release).
-              Opcional: um app antigo ignora a chave."""
+              Opcional: um app antigo ignora a chave;
+    versao_ficha: a mesma de Plugin.versao_ficha, para o gerenciador saber a
+              ficha de uma versao guardada sem executar codigo (voltar versao).
+              Opcional; ausente (None), o gerenciador procura no codigo como texto."""
 
     codigo: str
     nome: str
@@ -100,6 +103,7 @@ class Manifesto:
     tabelas: tuple[str, ...] = ()       # so para mostrar na confirmacao da instalacao
     cadastro: tuple[str, ...] = ()      # idem: campos que o plugin acrescenta a ficha
     embutidos: tuple[str, ...] = ()
+    versao_ficha: Optional[int] = None
 
     @classmethod
     def de_dict(cls, dados: dict) -> "Manifesto":
@@ -125,10 +129,14 @@ class Manifesto:
                 raise ErroManifesto(f"{chave} precisa ser uma lista")
             return tuple(str(v) for v in valor)
 
+        versao_ficha = dados.get("versao_ficha")
+        if versao_ficha is not None and (isinstance(versao_ficha, bool) or not isinstance(versao_ficha, int)
+                                         or versao_ficha < 1):
+            raise ErroManifesto(f"versao_ficha invalida {versao_ficha!r}: use um inteiro a partir de 1")
         return cls(codigo=codigo, nome=str(dados["nome"]), versao=versao, contrato=contrato, modulo=modulo,
                    descricao=str(dados.get("descricao", "")), icone=str(dados.get("icone", "cpu")),
                    autor=str(dados.get("autor", "")), requer=_tupla("requer"), tabelas=_tupla("tabelas"),
-                   cadastro=_tupla("cadastro"), embutidos=_tupla("embutidos"))
+                   cadastro=_tupla("cadastro"), embutidos=_tupla("embutidos"), versao_ficha=versao_ficha)
 
 
 def ler_manifesto(caminho: Union[str, Path]) -> Manifesto:

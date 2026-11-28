@@ -4,12 +4,13 @@ GitHub, ordem de versões, ficha, módulos que colidem, recarga no mesmo process
 
 import json
 import sqlite3
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from app import servico
-from app.nucleo import gerenciador, plugins
+from app.nucleo import gerenciador, modelos, plugins
 from app.nucleo.erros import ErroServico
 
 from .conftest import SENHA, config_teste
@@ -255,3 +256,80 @@ def test_downgrade_gera_aviso(app_dados, tmp_path):
     pacote = servico.preparar_plugin(master, "pasta", _copia_termometro(tmp_path / "v6", versao="0.6.0"))
     assert pacote.avisos == []
     servico.cancelar_plugin(master, pacote.token)
+
+
+# ------------------------------------------------------------------ tarefa 6
+
+def _equipamento_com_ficha(codigo: str, versao_ficha: int) -> None:
+    from datetime import datetime
+
+    with servico.banco().sessao() as sessao:
+        if sessao.get(modelos.TipoSensor, codigo) is None:
+            sessao.add(modelos.TipoSensor(codigo=codigo, nome=codigo))
+            sessao.flush()
+        sessao.add(modelos.Equipamento(tipo_sensor=codigo, nome=f"{codigo}-{versao_ficha}", criado_em=datetime.now(),
+                                       atributos={}, versao_ficha=versao_ficha))
+
+
+def test_voltar_versao_para_ficha_menor_e_recusado(app_dados, tmp_path):
+    """A 0.2.0 está na ficha 2 (declarada no manifesto); os equipamentos já
+    foram para ela. Voltar para a 0.1.0 (ficha 1) é recusado; para uma 0.1.5
+    sem o campo no manifesto, mas com VERSAO_FICHA = 2 no código, é aceito."""
+    _pasta, master = app_dados
+    _instalar(master, TERMOMETRO)
+    ficha2 = _copia_termometro(tmp_path / "v15", versao="0.1.5")
+    with open(ficha2 / "hidrolog_termometro" / "__init__.py", "a") as f:
+        f.write("\nVERSAO_FICHA = 2\n")
+    _instalar(master, ficha2)
+    _instalar(master, _copia_termometro(tmp_path / "v2", versao="0.2.0", versao_ficha=2))
+    _equipamento_com_ficha("termometro", 2)
+    with pytest.raises(ErroServico, match="ficha 2") as erro:
+        servico.voltar_versao_plugin(master, "termometro", "0.1.0", SENHA)
+    assert "restaure o backup" in str(erro.value)
+    servico.voltar_versao_plugin(master, "termometro", "0.1.5", SENHA)
+
+
+def test_excecao_na_ficha_nao_derruba_o_app(master, cadastro, monkeypatch):
+    """migrar_atributos que levanta exceção: o app abre, há backup antes, o
+    plugin fica com falha, a ficha dos equipamentos não muda e tudo é auditado."""
+    for nome in ("_registro", "_situacoes", "_migracoes_inativas"):
+        monkeypatch.setattr(plugins, nome, dict(getattr(plugins, nome)))
+    falso = plugins.obter("falso")
+    eq = servico.criar_equipamento(cadastro, "falso", "F1")
+    assert eq.versao_ficha == falso.versao_ficha
+
+    def quebrada(atributos, versao):
+        raise ValueError("campo inesperado")
+
+    plugins._registro["falso"] = replace(falso, versao_ficha=falso.versao_ficha + 1, migrar_atributos=quebrada)
+    banco = servico.iniciar(config=servico.configuracao())            # reabrir não levanta
+    assert plugins.talvez("falso") is None
+    situacao = {s.codigo: s for s in plugins.situacoes()}["falso"]
+    assert situacao.estado == "com falha" and "ficha" in situacao.motivo
+    copias = list(Path(banco.url.removeprefix("sqlite:///")).parent.glob("*.backup-*-antes-ficha-falso*"))
+    assert len(copias) == 1
+    assert servico.obter_equipamento(cadastro, eq.id).versao_ficha == falso.versao_ficha
+    auditoria = _auditoria(master)
+    assert ("migrar", "ok") in auditoria and ("migrar", "erro") in auditoria
+
+
+def test_ficha_mais_nova_que_a_do_plugin_vira_aviso(master, cadastro, monkeypatch):
+    for nome in ("_registro", "_situacoes", "_migracoes_inativas"):
+        monkeypatch.setattr(plugins, nome, dict(getattr(plugins, nome)))
+    falso = plugins.obter("falso")
+    servico.criar_equipamento(cadastro, "falso", "F1")
+    plugins._registro["falso"] = replace(falso, versao_ficha=falso.versao_ficha - 1 or 0)
+    servico.migrar_atributos()
+    situacao = {s.codigo: s for s in plugins.situacoes()}["falso"]
+    assert situacao.estado == "ativo" and "mais nova" in situacao.motivo
+
+
+def test_manifesto_versao_ficha():
+    from hidrolog_nucleo.plugin import ErroManifesto, Manifesto
+
+    base = dict(codigo="x_1", nome="X", versao="1.0.0", contrato="1.x", modulo="x")
+    assert Manifesto.de_dict(base).versao_ficha is None
+    assert Manifesto.de_dict(dict(base, versao_ficha=3)).versao_ficha == 3
+    for invalida in (0, "2", True):
+        with pytest.raises(ErroManifesto, match="versao_ficha"):
+            Manifesto.de_dict(dict(base, versao_ficha=invalida))
