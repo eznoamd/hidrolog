@@ -90,6 +90,29 @@ Com o plugin instalado em desenvolvimento, `backend/venv/bin/python -m app nova-
 --sensor pluviometro -m "inicial"` gera a migração a partir do modelo. Ao abrir, o app sobe as
 migrações do plugin, **com backup do banco antes** se o banco já existia.
 
+**Migração publicada nunca se edita nem se renomeia.** O Alembic reconhece uma migração só pelo
+`revision`: se o banco já aplicou a `pluviometro_0001`, ela não roda de novo, mesmo que o
+arquivo mude. Uma coluna posta dentro da `0001` depois de publicada nunca chegaria aos bancos
+que já têm o plugin, e o erro só apareceria na importação (`no such column`). Uma revisão que
+some ou muda de nome faz o banco achar que o plugin é novo, e a `0001` roda de novo sobre
+tabelas que já existem. Por isso o gerenciador recusa uma versão nova que:
+
+- não traga todas as migrações da versão ativa (renomeada, removida ou uma versão mais antiga);
+- mude o conteúdo de alguma delas. Fins de linha do Windows e espaços no fim das linhas não contam.
+
+Toda mudança de esquema vai numa **migração nova**, com `down_revision` apontando para a última:
+
+```python
+revision = "pluviometro_0002"
+down_revision = "pluviometro_0001"
+branch_labels = None
+depends_on = None
+```
+
+Se uma migração falhar ao abrir o app, ela é desfeita por inteiro, o banco fica como estava, o
+app abre e o plugin aparece **com falha** na tela Plugins, de onde o master pode voltar para a
+versão anterior.
+
 ## 4. Ingestão em três camadas
 
 ```

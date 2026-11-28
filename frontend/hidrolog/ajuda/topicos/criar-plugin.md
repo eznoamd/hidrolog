@@ -25,6 +25,17 @@ Abrir `.zip`, `.rar` e pastas; gravar em lotes numa transação; deduplicar; mos
 cancelar; rodar as regras; registrar o envio; aplicar as migrações com cópia de segurança; e
 montar a página do equipamento com período e as abas comuns.
 
+## Versões novas e migrações
+
+Uma migração já publicada **nunca se edita nem se renomeia**: o banco reconhece cada migração
+só pelo nome (`revision`) e não roda de novo uma que já aplicou. Mudanças nas tabelas vão
+sempre numa migração nova, que vem depois da última. O gerenciador recusa uma versão que tire,
+renomeie ou altere uma migração da versão ativa. Fins de linha do Windows não contam como
+alteração.
+
+Se uma migração falhar ao abrir o app, ela é desfeita, o banco fica como estava e o plugin
+aparece **com falha**; o master pode voltar para a versão anterior na tela Plugins.
+
 ## Testar
 
 O **kit de conformidade** confere o plugin contra o contrato, usando a amostra de dados que vem

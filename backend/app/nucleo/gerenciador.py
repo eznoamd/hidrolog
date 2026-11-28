@@ -235,7 +235,8 @@ def _hash_pasta(pasta: Path) -> str:
 
 def _revisoes_arquivos(pasta: Path) -> dict[str, str]:
     """Revisoes Alembic das migracoes do pacote, lidas como texto (sem
-    importar nada): {revisao: sha256 do arquivo}."""
+    importar nada): {revisao: sha256 do arquivo}. O hash ignora CRLF e espacos
+    no fim das linhas, para a mesma migracao num zip feito no Windows bater."""
     saida = {}
     for arquivo in sorted(pasta.rglob("*.py")):
         if "migracoes" not in arquivo.relative_to(pasta).parts:
@@ -244,7 +245,8 @@ def _revisoes_arquivos(pasta: Path) -> dict[str, str]:
         m = re.search(r"^revision\s*(?::\s*str\s*)?=\s*['\"]([^'\"]+)['\"]", dados.decode("utf-8", "replace"),
                       re.MULTILINE)
         if m:
-            saida[m.group(1)] = hashlib.sha256(dados).hexdigest()
+            normalizado = b"\n".join(l.rstrip() for l in dados.replace(b"\r\n", b"\n").split(b"\n"))
+            saida[m.group(1)] = hashlib.sha256(normalizado).hexdigest()
     return saida
 
 
@@ -254,19 +256,29 @@ def _revisoes(pasta: Path) -> set[str]:
 
 
 def _conferir_migracoes(anterior: Path, nova: Path, versao_anterior: str, versao_nova: str) -> None:
-    """Recusa uma versao nova que nao traga todas as migracoes da ativa. Uma
+    """Recusa uma versao nova que nao traga as migracoes da ativa iguais. Uma
     revisao que some (renomeada ou removida) parece um plugin removido para o
     banco: o branch recomeca e a primeira migracao roda de novo sobre as
-    tabelas que ja existem."""
+    tabelas que ja existem. Uma revisao editada nunca roda de novo (o Alembic
+    so olha o `revision`): a mudanca nao chega ao banco e o erro so aparece
+    na importacao."""
     if not anterior.is_dir():
         return
-    faltando = sorted(set(_revisoes_arquivos(anterior)) - set(_revisoes_arquivos(nova)))
+    antigas, novas = _revisoes_arquivos(anterior), _revisoes_arquivos(nova)
+    faltando = sorted(set(antigas) - set(novas))
     if faltando:
         raise ErroServico(
             f"a versão {versao_nova} não traz as migrações {', '.join(faltando)}, que a versão ativa "
             f"({versao_anterior}) tem. Migrações publicadas são permanentes: não podem ser renomeadas nem "
             "removidas numa versão nova (peça ao autor do plugin uma versão que as mantenha). Para usar uma "
             "versão anterior que já esteja guardada, use voltar versão.")
+    editadas = sorted(r for r in antigas if r in novas and antigas[r] != novas[r])
+    if editadas:
+        raise ErroServico(
+            f"a versão {versao_nova} muda o conteúdo das migrações {', '.join(editadas)}, que a versão ativa "
+            f"({versao_anterior}) já publicou. O banco não aplicaria essa mudança: migrações publicadas não se "
+            "editam. Peça ao autor do plugin uma versão com a mudança numa migração nova (down_revision = a "
+            "última).")
 
 
 def _tabelas(pasta: Path) -> list[str]:

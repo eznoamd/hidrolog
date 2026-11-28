@@ -89,3 +89,26 @@ def test_versao_sem_as_migracoes_da_ativa_e_recusada(app_dados, tmp_path):
     antiga = _copia_termometro(tmp_path / "antiga", versao="0.1.5")
     with pytest.raises(ErroServico, match="termometro_0002"):
         servico.preparar_plugin(master, "pasta", antiga)
+
+
+# ------------------------------------------------------------------ tarefa 3
+
+def test_migracao_publicada_editada_e_recusada(app_dados, tmp_path):
+    """Uma coluna nova dentro da 0001 já publicada é recusada; a mesma 0001 só
+    com fins de linha do Windows (e espaços no fim) é aceita."""
+    _pasta, master = app_dados
+    _instalar(master, TERMOMETRO)
+    editada = _copia_termometro(tmp_path / "editada", versao="0.2.0")
+    migracao = editada / "hidrolog_termometro" / "migracoes" / "termometro_0001_inicial.py"
+    migracao.write_text(migracao.read_text().replace(
+        'sa.Column("temperatura"', 'sa.Column("umidade", sa.Float(), nullable=True),\n        sa.Column("temperatura"'))
+    with pytest.raises(ErroServico, match="termometro_0001") as erro:
+        servico.preparar_plugin(master, "pasta", editada)
+    assert "migração nova" in str(erro.value)
+
+    windows = _copia_termometro(tmp_path / "windows", versao="0.2.0")
+    migracao = windows / "hidrolog_termometro" / "migracoes" / "termometro_0001_inicial.py"
+    migracao.write_bytes(b"".join(l.rstrip(b"\n") + b"  \r\n" for l in migracao.read_bytes().splitlines(True)))
+    pacote = servico.preparar_plugin(master, "pasta", windows)
+    assert pacote.atualizacao and pacote.versao_atual == "0.1.0"
+    servico.cancelar_plugin(master, pacote.token)
