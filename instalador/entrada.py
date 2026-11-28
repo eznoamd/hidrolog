@@ -14,6 +14,20 @@ saída e pedir a senha.
 import multiprocessing
 import sys
 
+MUTEX = "HidrologAberto"       # o mesmo AppMutex de hidrolog.iss
+_mutex = None
+
+
+def _avisar_que_esta_aberto() -> None:
+    """Cria o mutex que o instalador procura (AppMutex) para saber que o app
+    está aberto. O Windows o libera sozinho quando o processo termina."""
+    global _mutex
+    if not sys.platform.startswith("win"):
+        return
+    import ctypes
+
+    _mutex = ctypes.windll.kernel32.CreateMutexW(None, False, MUTEX)
+
 
 def _usar_console_de_quem_chamou() -> None:
     if not sys.platform.startswith("win"):
@@ -41,6 +55,7 @@ def principal() -> int:
         return autoteste(argumentos[1:])
     from hidrolog.aplicacao import main
 
+    _avisar_que_esta_aberto()
     return main()
 
 

@@ -38,12 +38,21 @@ UninstallDisplayName=Hidrolog
 ; não consulta o Gerenciador de Reinicialização: o app vai para uma pasta do usuário
 ; e, em máquinas sem sessão (CI), essa consulta pode ficar esperando
 CloseApplications=no
+; o app aberto cria este mutex (instalador\entrada.py): o instalador e o desinstalador
+; pedem para fechar o Hidrolog antes de continuar, em vez de falhar com "arquivo em uso"
+AppMutex=HidrologAberto
 
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "atalho"; Description: "Criar um atalho na Área de Trabalho"; Flags: unchecked
+
+[InstallDelete]
+; numa atualização, apaga as bibliotecas da versão anterior antes de copiar as novas: sem
+; isso, arquivos que a versão nova não traz mais ficavam misturados com os dela. Só a pasta
+; do programa; os dados ficam em %LOCALAPPDATA%\Hidrolog e não são tocados
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "{#Origem}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

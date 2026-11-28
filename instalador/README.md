@@ -53,6 +53,23 @@ existe uma marca, ela não é sobrescrita. Desinstalar remove o programa, mas ma
 dados com o banco, os plugins e a marca. Numa instalação silenciosa (`/VERYSILENT`), o master não
 é criado, e o app abre na tela que mostra o comando para criá-lo.
 
+### Atualizar uma instalação
+
+Para atualizar, basta rodar o instalador da versão nova na mesma máquina e no mesmo usuário: ele
+instala por cima (mesmo `AppId`). Antes de copiar, apaga a pasta `_internal` da versão anterior,
+para que bibliotecas que a versão nova não traz mais não fiquem misturadas com as dela; a pasta
+de dados não é tocada. Se o Hidrolog estiver aberto, o instalador pede para fechá-lo (o app
+aberto cria o mutex `HidrologAberto`, que o instalador procura pelo `AppMutex`). Numa
+instalação silenciosa com o app aberto, a instalação é cancelada.
+
+Na primeira abertura da versão nova, se ela trouxer mudanças no banco, o app copia o banco para
+`hidrolog.backup-<data>-antes-migrar-<revisões>.db`, na pasta de dados, antes de aplicá-las, e
+registra isso na auditoria de plugins. Para voltar à versão anterior do app depois disso, não
+basta reinstalá-la: ela não conhece as mudanças novas e não abre. É preciso reinstalar a versão
+anterior e, com o app fechado, pôr esse backup no lugar do `hidrolog.db` (o que foi importado
+depois da atualização se perde). Antes de atualizar um laboratório, vale testar a versão nova
+numa cópia da pasta de dados, abrindo-a com `HIDROLOG_DADOS_DIR` apontando para a cópia.
+
 ### A geração no GitHub Actions
 
 O PyInstaller não gera executáveis de Windows a partir de outro sistema, então o instalador é
