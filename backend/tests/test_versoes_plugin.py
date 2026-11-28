@@ -12,7 +12,7 @@ from app import servico
 from app.nucleo import plugins
 from app.nucleo.erros import ErroServico
 
-from .conftest import SENHA
+from .conftest import SENHA, config_teste
 from .test_gerenciador import (  # noqa: F401
     TERMOMETRO, _auditoria, _copia_termometro, _instalar, _reabrir, _zip_de, app_dados)
 
@@ -211,3 +211,22 @@ def test_embutida_ausente_e_recusada(app_dados, tmp_path):
 def test_manifesto_sem_embutidos_continua_valido():
     """O campo é opcional: um manifesto sem ele lê como tupla vazia."""
     assert plugins.ler_manifesto(TERMOMETRO).embutidos == ()
+
+
+# ------------------------------------------------------------------ versão nova do app
+
+def test_versao_nova_do_app_faz_backup_antes_de_migrar_o_nucleo(app_dados):
+    """Um banco de uma versão anterior do app (sem a nucleo_0005) é copiado
+    antes de a migração do núcleo rodar, e a migração fica na auditoria."""
+    pasta, master = app_dados
+    servico.encerrar()
+    with sqlite3.connect(pasta / "hidrolog.db") as con:          # o banco como a versão anterior deixou
+        con.execute("ALTER TABLE plugin_instalado DROP COLUMN url_pacote")
+        con.execute("UPDATE alembic_version SET version_num = 'nucleo_0004' WHERE version_num = 'nucleo_0005'")
+    banco = servico.iniciar(config=config_teste(f"sqlite:///{pasta / 'hidrolog.db'}", diretorio_dados=pasta))
+    assert len(banco.backups) == 1 and "nucleo_0005" in banco.backups[0].name
+    with sqlite3.connect(banco.backups[0]) as copia:
+        colunas = [c[1] for c in copia.execute("PRAGMA table_info(plugin_instalado)")]
+    assert "url_pacote" not in colunas                            # a cópia é de antes da migração
+    assert "nucleo_0005" in _revisoes_no_banco(pasta)
+    assert ("migrar", "ok") in _auditoria(master)

@@ -10,8 +10,8 @@ branch "nucleo") e cada plugin tem a sua, num diretorio proprio
 e depends_on a revisao do nucleo de que precisa. Abrir o banco sobe o
 branch do nucleo e o de cada plugin carregado ("<codigo>@head"); um plugin
 desativado nao sobe, mas as revisoes dele continuam conhecidas (os dados
-ficam). Antes de rodar migracoes de plugin num banco que ja existe, o
-arquivo do banco e copiado (backup_banco)."""
+ficam). Antes de rodar migracoes (do nucleo, numa versao nova do app, ou
+de plugin) num banco que ja existe, o arquivo do banco e copiado (backup_banco)."""
 
 from __future__ import annotations
 
@@ -79,6 +79,7 @@ class Banco:
         self.migracoes_aplicadas: list[str] = []
         self.revisoes_ausentes: list[str] = []
         self.falhas: dict[str, Exception] = {}     # codigo do plugin -> erro da migracao (desfeita)
+        self.migracoes_nucleo: list[str] = []        # do app (versao nova do Hidrolog)
         if migrar:
             self.migrar()
         self.sincronizar_tipos()
@@ -88,7 +89,7 @@ class Banco:
         Uma falha no nucleo derruba a abertura; a de um plugin desfaz so a
         migracao dele e o tira do registro (plugins.marcar_falha), para o app
         abrir e o master poder voltar a versao. Devolve os backups feitos
-        (antes de migracoes de plugin num banco ja existente)."""
+        (antes de migracoes do nucleo ou de plugin num banco ja existente)."""
         cfg = config_alembic(self.url)
         script = ScriptDirectory.from_config(cfg)
         rotulos = {r for rev in script.walk_revisions() for r in (rev.branch_labels or ())}
@@ -109,11 +110,14 @@ class Banco:
         aplicadas = _aplicadas(script, [h for h in heads if h in conhecidas])
         pendentes_por_plugin = {c: {r for r in _revisoes_do_ramo(script, c) if r not in aplicadas} for c in codigos}
         pendentes = sorted(set().union(*pendentes_por_plugin.values()))
-        if ja_existe and pendentes:
-            destino = backup_banco(self.url, "antes-migrar-" + "-".join(pendentes))
+        # o nucleo tambem: uma versao nova do app pode trazer migracoes dele
+        pendentes_nucleo = sorted(r for r in _revisoes_do_ramo(script, "nucleo") if r not in aplicadas)
+        if ja_existe and (pendentes or pendentes_nucleo):
+            destino = backup_banco(self.url, "antes-migrar-" + "-".join(pendentes_nucleo + pendentes))
             if destino is not None:
                 self.backups.append(destino)
-                log.info("backup do banco antes das migracoes de plugin %s: %s", pendentes, destino)
+                log.info("backup do banco antes das migracoes %s: %s", pendentes_nucleo + pendentes, destino)
+        self.migracoes_nucleo = pendentes_nucleo
         self._subir(cfg, "nucleo@head", ausentes)          # falha no nucleo: o app nao abre
         for codigo in codigos:
             try:

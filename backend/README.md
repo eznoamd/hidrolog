@@ -71,10 +71,13 @@ trocar de banco é uma questão de configurar `DATABASE_URL` (ainda não testado
 
 A estrutura do banco evolui por migrações do Alembic, montadas em código (não há `alembic.ini`).
 O núcleo tem a sua sequência de migrações e cada plugin traz a dele, num ramo separado com o
-código do plugin. Ao abrir, o app sobe tudo o que estiver pendente; antes de aplicar migrações de
-um plugin num banco que já existe, ele copia o arquivo do banco para o lado
-(`hidrolog.backup-<data>-antes-migrar-<revisões>.db`) e registra isso na auditoria. As migrações
-de um plugin desativado continuam conhecidas, para que os dados dele fiquem intactos.
+código do plugin. Ao abrir, o app sobe tudo o que estiver pendente; antes de aplicar migrações
+(do núcleo, numa versão nova do app, ou de um plugin) num banco que já existe, ele copia o
+arquivo do banco para o lado (`hidrolog.backup-<data>-antes-migrar-<revisões>.db`) e registra
+isso na auditoria. O núcleo e cada plugin sobem na própria transação: se a migração de um
+plugin falhar, ela é desfeita, o app abre e o plugin fica "com falha"; uma falha no núcleo
+impede a abertura. As migrações de um plugin desativado continuam conhecidas, para que os dados
+dele fiquem intactos.
 
 ### Importação em três camadas
 

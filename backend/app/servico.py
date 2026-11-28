@@ -102,7 +102,7 @@ def iniciar(url: Optional[str] = None, config: Optional[Configuracao] = None) ->
                                 detalhes=f"migracao desfeita, plugin nao carregado: {type(erro).__name__}: {erro}"[:2000])
         for caminho in _banco.backups:
             gerenciador.auditar(sessao, None, "migrar", "ok",
-                                detalhes=f"migracoes de plugin {', '.join(_banco.migracoes_aplicadas)}; "
+                                detalhes=f"migracoes {', '.join(_banco.migracoes_nucleo + _banco.migracoes_aplicadas)}; "
                                          f"backup do banco antes: {caminho}")
     return _banco
 
