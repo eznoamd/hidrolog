@@ -10,7 +10,7 @@
 ;   iscc /DVersao=0.1.0 /DOrigem=..\dist\Hidrolog hidrolog.iss
 
 #ifndef Versao
-  #define Versao "0.1.0"
+  #define Versao "0.2.0"
 #endif
 #ifndef Origem
   #define Origem "dist\Hidrolog"

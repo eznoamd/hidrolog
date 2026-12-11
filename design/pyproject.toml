@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 # A pasta é o próprio pacote (design/__init__.py), por isso package-dir = ".".
 [project]
 name = "hidrolog-design"
-version = "0.1.0"
+version = "0.2.0"
 description = "Design do Hidrolog: tema Qt, tokens, estilo dos gráficos e componentes PySide6"
 readme = "README.md"
 requires-python = ">=3.10"

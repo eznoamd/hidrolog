@@ -9,4 +9,4 @@ sensor vêm do plugin dele (pacote único em `../plugins/<codigo>`, módulo
     python -m hidrolog
 """
 
-VERSAO = "0.1.0"
+VERSAO = "0.2.0"

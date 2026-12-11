@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hidrolog-backend"
-version = "0.1.0"
+version = "0.2.0"
 description = "Backend local do Hidrolog: importa dados de sensores (cada tipo e um plugin) para um banco SQLite"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hidrolog"
-version = "0.1.0"
+version = "0.2.0"
 description = "Hidrolog: app desktop PySide6 para cadastrar e consultar dados de sensores ambientais"
 readme = "README.md"
 requires-python = ">=3.10"
